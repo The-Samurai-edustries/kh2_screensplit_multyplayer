@@ -105,6 +105,22 @@ static void BindP2SaveData(uint32_t* slot, int charId) {
         ps.p2SaveReady = true;
         Log("datos de partida propios del jugador 2 creados");
     }
+    // E-Dustries: player 2 keeps up with player 1. The record (OpenKH SaveCharacter.cs, CharacterFinalMix: +0
+    // weapon, +4/+5 HP cur/max, +6/+7 MP cur/max, +8..+0xb AP/Str/Mag/Def boosts, +0xf level, +0x14 armor,
+    // +0x24 accessories, +0x34 items, +0x54 abilities) was copied once, at player 2's first join, so player 2
+    // drifted behind player 1's levels, gear and abilities. Every new slot for player 2 (join, zone load) now
+    // takes player 1's record again, keeping only player 2's current HP and MP (capped at the new maximums).
+    if (g_cfg.p2Sync && charId == 1) {
+        auto* rec = static_cast<uint8_t*>(GameFn<void* (*)(void*, int)>(0x1403a14e0)(reinterpret_cast<void*>(VA(kSaveRoot)), charId));
+        if (rec && rec != ps.p2Record) {
+            uint8_t hp = ps.p2Record[4], mp = ps.p2Record[6], oldLevel = ps.p2Record[0xf];
+            memcpy(ps.p2Record, rec, 0x114);
+            ps.p2Record[4] = hp < rec[5] ? hp : rec[5];
+            ps.p2Record[6] = mp < rec[7] ? mp : rec[7];
+            Log("Sora P2 sincronizado con P1: nivel %u -> %u, HP %u/%u, PM %u/%u, arma %04x", oldLevel, rec[0xf],
+                ps.p2Record[4], rec[5], ps.p2Record[6], rec[7], *reinterpret_cast<uint16_t*>(rec));
+        }
+    }
     // Knocked out when its last slot was written back: like the party members, player 2 is back on its feet in
     // the next zone (record +4 HP, +5 max HP).
     if (ps.p2Record[4] == 0) ps.p2Record[4] = ps.p2Record[5];

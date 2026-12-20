@@ -49,6 +49,7 @@ struct Config {
     bool effectGuard = true;    // E-Dustries: dead-effect position guard (crash 2026-12-15 00:44)
     bool lowHpBeep   = false;   // E-Dustries: the low-HP danger beep ([coop] low_hp_beep=1 brings it back)
     int  p2GaugeX    = -230;    // E-Dustries: P2's HP gauge X offset (HUD units, 683 = screen width) while the screen is shared
+    bool p2Sync      = true;    // E-Dustries: player 2 copies player 1's level, gear and abilities on every join / zone load
     bool healProbe   = false;   // E-Dustries: log who looks up Sora's battle status while P2 exists (potion bug hunt)
 };
 extern Config g_cfg;

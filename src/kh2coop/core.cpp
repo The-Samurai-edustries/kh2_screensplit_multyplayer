@@ -7,7 +7,7 @@
 
 using namespace kc;
 
-#define KH2COOP_VERSION "0.47-edustries.10"
+#define KH2COOP_VERSION "0.47-edustries.11"
 
 using VoidFn = void (*)();
 static VoidFn o_RenderPrep;
@@ -50,8 +50,8 @@ extern "C" __declspec(dllexport) bool CoreInit(LogFn log) {
         return false;
     }
     Log("listo. pantalla dividida: tecla %d, jugador 2 como Sora: %d", g_cfg.keySplit, g_cfg.secondSora);
-    Log("E-Dustries: split_auto=%d p2_menu_hide=%d effect_guard=%d low_hp_beep=%d p2_gauge_x=%d heal_probe=%d", g_cfg.splitAuto,
-        g_cfg.p2MenuHide, g_cfg.effectGuard, g_cfg.lowHpBeep, g_cfg.p2GaugeX, g_cfg.healProbe);
+    Log("E-Dustries: split_auto=%d p2_menu_hide=%d effect_guard=%d low_hp_beep=%d p2_gauge_x=%d heal_probe=%d p2_sync=%d",
+        g_cfg.splitAuto, g_cfg.p2MenuHide, g_cfg.effectGuard, g_cfg.lowHpBeep, g_cfg.p2GaugeX, g_cfg.healProbe, g_cfg.p2Sync);
     return true;
 }
 

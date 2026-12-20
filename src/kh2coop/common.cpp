@@ -125,6 +125,7 @@ void LoadConfig() {
     g_cfg.effectGuard = GetPrivateProfileIntA("coop", "effect_guard", 1, path) != 0;
     g_cfg.lowHpBeep = GetPrivateProfileIntA("coop", "low_hp_beep", 0, path) != 0;
     g_cfg.p2GaugeX = GetPrivateProfileIntA("coop", "p2_gauge_x", -230, path);
+    g_cfg.p2Sync = GetPrivateProfileIntA("coop", "p2_sync", 1, path) != 0;
     g_cfg.healProbe = GetPrivateProfileIntA("coop", "heal_probe", 0, path) != 0;
 }
 
