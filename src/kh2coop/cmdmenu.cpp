@@ -33,6 +33,7 @@
 #include "modules.h"
 #include "game.h"
 #include <utility>
+#include <intrin.h>
 
 using namespace kc;
 
@@ -159,6 +160,15 @@ static PartyMemberByIdFn o_PartyMemberById;
 static bool IsMenuGroup(int g) { return g == 1 || g == 2; }
 
 static void h_Register(uintptr_t obj, int prio, int group) {
+    // E-Dustries tripwire (crash 2026-12-15 02:01: the entry allocator handed out an unmapped COMMAND_ONE
+    // after P2 opened a cutscene chest, then the save menu). Log who asked, with both menus' state.
+    if (!Readable(reinterpret_cast<void*>(obj), 0x20)) {
+        static int n = 0;
+        if (n++ < 10)
+            Log("TRIPWIRE registro: objeto ilegible %llx prio %x grupo %d ctx %d desde %llx | pool P1 %llx",
+                (unsigned long long)obj, prio, group, g_context, Rel((uintptr_t)_ReturnAddress()),
+                (unsigned long long)Global<uintptr_t>(0x140abc4f0));
+    }
     if (g_context && IsMenuGroup(group)) group += kGroupOffset;
     o_Register(obj, prio, group);
 }
@@ -233,10 +243,57 @@ static uintptr_t h_PartyMember(int i) {
 static void h_EntryRelease(uintptr_t entry) {
     int owner = PoolOf(entry);
     bool p2Current = g_context > 0;
+    if (owner == 0) {   // E-Dustries tripwire: an entry from neither pool goes into the current pool's free list
+        static int n = 0;
+        if (n++ < 20)
+            Log("TRIPWIRE liberacion: entrada %llx fuera de los pools (ctx %d, desde %llx) | pool actual %llx",
+                (unsigned long long)entry, g_context, Rel((uintptr_t)_ReturnAddress()),
+                (unsigned long long)Global<uintptr_t>(0x140abc4f0));
+    }
     bool swap = g_block && ((owner == 2 && !p2Current) || (owner == 1 && p2Current));
     if (swap) SwapContext();
     o_EntryRelease(entry);
     if (swap) SwapContext();
+}
+
+// E-Dustries: reaction-command sprites (dk::ReactionDecideSprite, 0x30 x 0x1f8, pool global 0x140abc4e8, which
+// SwapContext swaps per player). The game's release 0x14015b460 computes the slot as (sprite - CURRENT pool) / 0x1f8
+// and pushes it on the CURRENT pool's free stack (+0x5e80, count at +0x5f40 right after it). Released in the other
+// player's context, the index is garbage and, once that stack is full, lands on the count itself (full dump of
+// the 02:20 crash: count 3893181). The next reaction prompt (chest "Open", save point) then got an unmapped sprite
+// (crashes 2026-12-15 02:01 and 02:20, both after P2 opened a chest). Release into the owning pool, like
+// h_EntryRelease does for menu entries, and never push a foreign sprite or into a full stack.
+static const size_t kReactSize = 0x1f8, kReactCount = 0x30, kReactStack = 0x5e80, kReactFree = 0x5f40;
+using ReactReleaseFn = void (*)(uintptr_t sprite);
+static ReactReleaseFn o_ReactRelease;
+
+static void h_ReactRelease(uintptr_t sprite) {
+    uintptr_t cur = Global<uintptr_t>(0x140abc4e8), other = 0;
+    if (g_block) memcpy(&other, g_block->drawContext + 0x08, 8);   // the other player's pool (swapped out)
+    auto owns = [&](uintptr_t pool) {
+        return pool && sprite >= pool && sprite < pool + kReactSize * kReactCount && (sprite - pool) % kReactSize == 0;
+    };
+    static int n = 0;
+    if (owns(cur)) {
+        if (Field<int32_t>(cur, kReactFree) >= (int)kReactCount) {
+            if (n++ < 20) Log("reaccion: liberacion doble de %llx ignorada (pool lleno)", (unsigned long long)sprite);
+            return;
+        }
+        o_ReactRelease(sprite);
+        return;
+    }
+    if (owns(other)) {
+        if (Field<int32_t>(other, kReactFree) >= (int)kReactCount) {
+            if (n++ < 20) Log("reaccion: liberacion doble de %llx ignorada (pool del otro lleno)", (unsigned long long)sprite);
+            return;
+        }
+        if (n++ < 20) Log("reaccion: %llx devuelto a su propio pool (ctx %d)", (unsigned long long)sprite, g_context);
+        SwapContext();
+        o_ReactRelease(sprite);
+        SwapContext();
+        return;
+    }
+    if (n++ < 20) Log("reaccion: %llx no es de ningun pool, no se libera (ctx %d)", (unsigned long long)sprite, g_context);
 }
 
 // P2's menu code runs in P2's HUD context.
@@ -287,6 +344,7 @@ bool Install() {
         && Hook("HudGroupKill", 0x140166f30, "48895c2408574883ec208bf933db6690", (void*)h_Kill, (void**)&o_Kill)
         && Hook("CmdDrawTeardown", 0x14015c090, "4883ec3848896c244848897424504c89", (void*)h_DrawTeardown, (void**)&o_DrawTeardown)
         && Hook("CmdEntryRelease", 0x14015b420, "4c8b05c910960048b8793f729aafd5b3", (void*)h_EntryRelease, (void**)&o_EntryRelease)
+        && Hook("ReactRelease", 0x14015b460, "4c8b058110960048b809822008822008", (void*)h_ReactRelease, (void**)&o_ReactRelease)
         && Hook("PartyMember", 0x1403d5c50, "85c97508488b0575a96302c3ffc9e90d", (void*)h_PartyMember, (void**)&o_PartyMember)
         && Hook("PartyMemberById", 0x1403d5c70, "48895c24084889742410574883ec208b", (void*)h_PartyMemberById, (void**)&o_PartyMemberById)
         && Hook("FieldCmdUpdate", 0x1403fd690, "40574883ec204883b9380c000000488b", (void*)h_FieldCmd<&o_FieldCmdUpdate>, (void**)&o_FieldCmdUpdate)

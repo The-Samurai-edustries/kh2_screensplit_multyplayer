@@ -59,6 +59,23 @@ static CastMagicFn o_CastMagic;
 static ScriptStartFn o_ScriptStart;
 static bool g_p2Cast = false;
 
+// E-Dustries: EffectPos 0x1402be970 = `mov rcx,[rcx+0x30]; jmp 0x1402c2fe0` (position of an effect instance).
+// A killed instance has +0x30 = 0, and the script syscall 0x14041e2c0 still asks for its position: the
+// returned pointer is garbage and the copy at 0x1401a8e65 faults (crash 2026-12-15 00:44, same as the
+// author's "Piro with Sora P2" note). A dead instance now reports a harmless zero position instead.
+using EffectPosFn = uintptr_t (*)(uintptr_t inst);
+static EffectPosFn o_EffectPos;
+alignas(16) static float g_zeroPos[4] = {0.f, 0.f, 0.f, 1.f};
+
+static uintptr_t h_EffectPos(uintptr_t inst) {
+    if (!inst || !Field<uintptr_t>(inst, 0x30)) {   // the game's own code reads +0x30 unchecked too
+        static int n = 0;
+        if (n++ < 20) Log("efecto muerto consultado (%llx): posicion 0 en lugar de cierre", (unsigned long long)inst);
+        return reinterpret_cast<uintptr_t>(g_zeroPos);
+    }
+    return o_EffectPos(inst);
+}
+
 static void h_ZoneSetup() {
     o_ZoneSetup();
     for (int i = 0; i < kSpells; i++) Containers()[i] = 0;   // previous zone's were destroyed with it
@@ -105,7 +122,9 @@ bool Install() {
         && CheckBytes(0x1402c6490, "48895c2418564883ec20488b5918488b")    // ContainerClear
         && CheckBytes(0x1402c5730, "4889742418574883ec20488b3dc7de89")    // ContainerUnlink
         && CheckBytes(0x140152430, "488bd14533c0488b0de3848600488b01")    // game heap alloc
-        && CheckBytes(0x140152570, "488bd1488b0da6838600488b0148ff60");   // game heap free
+        && CheckBytes(0x140152570, "488bd1488b0da6838600488b0148ff60")    // game heap free
+        && (!g_cfg.effectGuard ||
+            Hook("EffectPos", 0x1402be970, "488b4930e967460000", (void*)h_EffectPos, (void**)&o_EffectPos));
 }
 
 }  // namespace magic

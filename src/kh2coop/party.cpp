@@ -156,6 +156,32 @@ static uintptr_t g_formP1;            // player 1 while that runs (the construct
 static uint32_t* StatusSlotForImpl(int charId);
 static uint32_t* h_StatusSlotFor(int charId) {
     uint32_t* r = StatusSlotForImpl(charId);
+    // E-Dustries heal probe: potions don't heal player 2. Log each new caller chain (with both HPs) that
+    // looks Sora up while player 2 exists, so the potion's caller shows up at the time it's used.
+    if (g_cfg.healProbe && charId == 1 && P2Sora()) {
+        static uintptr_t seen[96]; static int n;
+        if (n < 96) {
+            void* frames[6];
+            USHORT c = RtlCaptureStackBackTrace(1, 6, frames, nullptr);
+            uintptr_t st[3] = {};
+            for (USHORT i = 0, j = 0; i < c && j < 3; i++) {
+                uintptr_t f = (uintptr_t)frames[i];
+                if (f >= g_base && f < g_base + 0x2c00000) st[j++] = f;
+            }
+            uintptr_t key = st[0] ^ (st[1] << 1) ^ (st[2] << 2) ^ (InP2Update() ? 1 : 0);
+            bool known = false;
+            for (int i = 0; i < n; i++) known |= seen[i] == key;
+            if (!known) {
+                seen[n++] = key;
+                uintptr_t p1 = kh2::Player(), p2 = P2Sora();
+                uint32_t* s1 = p1 ? Field<uint32_t*>(p1, kh2::obj::Status) : nullptr;
+                uint32_t* s2 = Field<uint32_t*>(p2, kh2::obj::Status);
+                Log("curacion? StatusSlotFor(1) -> %s%s <- %llx <- %llx <- %llx (HP P1 %u/%u, P2 %u/%u)",
+                    r == s1 ? "ficha P1" : r == s2 ? "ficha P2" : "otra", InP2Update() ? " [update P2]" : "",
+                    Rel(st[0]), Rel(st[1]), Rel(st[2]), s1 ? s1[0] : 0, s1 ? s1[1] : 0, s2 ? s2[0] : 0, s2 ? s2[1] : 0);
+            }
+        }
+    }
 #ifdef KH2COOP_DEBUG
     if (charId == 1 && P2Sora()) {
         void* frames[8];
@@ -189,7 +215,33 @@ static uint32_t* LookupHiding(uint32_t* hidden, int charId) {
     return r;
 }
 
+// E-Dustries: item heals (Potion etc.). Items heal one character through ItemHealOne 0x1403c4b80(item data,
+// character id, ...) -> StatusSlotFor(character); the shared item request (ItemApply 0x1403f6d00, rec+0x14 =
+// target) doesn't record who used it, and with two Soras "Sora" meant player 1, so player 2's Potion healed
+// player 1 (2026-12-15). Samurai's call: a heal for Sora heals both Soras.
+static bool g_itemForP2 = false;
+using ItemHealOneFn = uint64_t (*)(uintptr_t item, int charId, int a, int b);
+static ItemHealOneFn o_ItemHealOne;
+static uint64_t h_ItemHealOne(uintptr_t item, int charId, int a, int b) {
+    uint64_t r = o_ItemHealOne(item, charId, a, b);
+    if (charId == 1 && P2Sora() && !g_itemForP2) {
+        static int n = 0;
+        uintptr_t p2 = P2Sora();
+        uint32_t* s2 = Field<uint32_t*>(p2, kh2::obj::Status);
+        uint32_t before = s2 ? s2[0] : 0;
+        g_itemForP2 = true;
+        o_ItemHealOne(item, charId, a, b);
+        g_itemForP2 = false;
+        if (n++ < 20) Log("objeto: tambien para Sora P2 (HP %u -> %u)", before, s2 ? s2[0] : 0);
+    }
+    return r;
+}
+
 static uint32_t* StatusSlotForImpl(int charId) {
+    if (g_itemForP2 && charId == 1) {   // E-Dustries: player 2's item heals player 2
+        uintptr_t p1 = kh2::Player();
+        return LookupHiding(p1 ? Field<uint32_t*>(p1, kh2::obj::Status) : nullptr, charId);
+    }
     if (g_inP2FormCtor)   // the new form Sora takes player 2's slot (its drive / form gauges live there)
         return LookupHiding(g_formP1 ? Field<uint32_t*>(g_formP1, kh2::obj::Status) : nullptr, charId);
     if (!g_inP2Ctor) {
@@ -548,7 +600,81 @@ static void RepairExisting() {
     Log("Sora P2 con ficha propia (HP %u/%u)", slot[0], slot[1]);
 }
 
+// E-Dustries heal probe 2: player 2's Potion heals player 1. While player 2 exists, a hardware write
+// watchpoint (DR0, game thread) sits on player 1's HP (status slot +0); every new writer chain is logged
+// once with the HP change, so the item heal's code shows up. Off with heal_probe=0; cleared on unload.
+static DWORD g_hpThread;
+static volatile uintptr_t g_hpAddr;   // armed address (0 = off)
+static volatile int32_t g_hpLast;
+static PVOID g_hpVeh;
+
+static LONG CALLBACK HpWatchHandler(EXCEPTION_POINTERS* e) {
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
+    CONTEXT* c = e->ContextRecord;
+    if (!(c->Dr6 & 1) || !g_hpAddr) return EXCEPTION_CONTINUE_SEARCH;
+    c->Dr6 = 0;
+    int32_t now = *reinterpret_cast<int32_t*>(g_hpAddr), was = g_hpLast;
+    g_hpLast = now;
+    uintptr_t rip = (uintptr_t)c->Rip;
+    void* frames[16];
+    USHORT nf = RtlCaptureStackBackTrace(0, 16, frames, nullptr);
+    uintptr_t st[4] = {};
+    for (USHORT i = 0, j = 0; i < nf && j < 4; i++) {
+        uintptr_t f = (uintptr_t)frames[i];
+        if (f >= g_base && f < g_base + 0x2c00000 && f != rip) st[j++] = f;
+    }
+    static uintptr_t seen[48]; static int n;
+    uintptr_t key = rip ^ (st[0] << 1) ^ (st[1] << 2);
+    bool known = false;
+    for (int i = 0; i < n; i++) known |= seen[i] == key;
+    if (!known && n < 48) {
+        seen[n++] = key;
+        uintptr_t p2 = P2Sora();
+        uint32_t* s2 = p2 ? Field<uint32_t*>(p2, kh2::obj::Status) : nullptr;
+        Log("curacion? HP P1 %d -> %d escrito desde %llx <- %llx <- %llx <- %llx <- %llx (HP P2 %u)%s", was, now, Rel(rip),
+            Rel(st[0]), Rel(st[1]), Rel(st[2]), Rel(st[3]), s2 ? s2[0] : 0, InP2Update() ? " [update P2]" : "");
+    }
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+static DWORD WINAPI HpArm(LPVOID p) {
+    uintptr_t addr = (uintptr_t)p;
+    HANDLE t = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME, FALSE, g_hpThread);
+    if (!t) return 0;
+    SuspendThread(t);
+    CONTEXT c{};
+    c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+    GetThreadContext(t, &c);
+    c.Dr0 = addr;
+    c.Dr7 = (c.Dr7 & ~0xF0003ull) | (addr ? (1 | (1ull << 16) | (3ull << 18)) : 0);   // DR0: write, 4 bytes
+    SetThreadContext(t, &c);
+    ResumeThread(t);
+    CloseHandle(t);
+    return 0;
+}
+
+static void HpSet(uintptr_t addr, bool wait) {
+    if (addr == g_hpAddr) return;
+    if (addr) g_hpLast = *reinterpret_cast<int32_t*>(addr);
+    g_hpAddr = addr;
+    HANDLE h = CreateThread(nullptr, 0, HpArm, (LPVOID)addr, 0, nullptr);
+    if (!h) return;
+    if (wait) WaitForSingleObject(h, 2000);
+    CloseHandle(h);
+    if (addr) Log("sonda de curacion: vigilando HP de P1 en %llx", Rel(addr));
+}
+
+static void HpWatchFrame() {
+    g_hpThread = GetCurrentThreadId();
+    uintptr_t p1 = kh2::Player(), p2 = P2Sora();
+    uintptr_t want = 0;
+    if (g_cfg.healProbe && p1 && p2 && !g_shuttingDown) want = Field<uintptr_t>(p1, kh2::obj::Status);
+    if (want && !g_hpVeh) g_hpVeh = AddVectoredExceptionHandler(1, HpWatchHandler);
+    HpSet(want, false);
+}
+
 void Frame() {
+    HpWatchFrame();
     FindP2Sora();
     if (g_repairFrames > 0) { g_repairFrames--; RepairP1Pointers(g_repairP1, P2Sora()); }
     FollowJoin();
@@ -560,6 +686,8 @@ void Frame() {
 void Shutdown() {
     g_shuttingDown = true;
     for (int i = 0; i < 100 && P2Sora(); i++) Sleep(20);
+    HpSet(0, true);   // E-Dustries: clear the heal-probe watchpoint before this code goes away
+    if (g_hpVeh) { RemoveVectoredExceptionHandler(g_hpVeh); g_hpVeh = nullptr; }
 }
 
 bool Install() {
@@ -581,6 +709,7 @@ bool Install() {
         && CheckBytes(0x1403ba720, "40534883ec20488bd9e84254000084c0")    // object alive
         && CheckBytes(0x1403c38f0, "40534883ec20488bd9e85200000084c0")    // member able
         && CheckBytes(0x1402be8a0, "40534883ec2081490c01000100488bd9")    // effect kill
+        && Hook("ItemHealOne", 0x1403c4b80, "48895c240848896c2410488974241848", (void*)h_ItemHealOne, (void**)&o_ItemHealOne)   // E-Dustries
         && Hook("SlotWriteBack", 0x1403c2120, "40534883ec20488bd98b8950020000e8", (void*)h_SlotWriteBack, (void**)&o_SlotWriteBack)
         && Hook("ObjPreload", 0x1403e0460, "48895c24104889742418574883ec208b", (void*)h_ObjPreload, (void**)&o_ObjPreload)
         && Hook("ObjUpdate", 0x1403bfd30, "40534883ec30488bd90f297424208b49", (void*)h_ObjUpdate, (void**)&o_ObjUpdate)

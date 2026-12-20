@@ -38,6 +38,30 @@ bool Hook(const char* name, uintptr_t va, const char* sigHex, void* detour, void
     return true;
 }
 
+bool Readable(const void* p, size_t n) {
+    uintptr_t a = reinterpret_cast<uintptr_t>(p);
+    if (a < 0x10000 || a + n < a) return false;
+    // One-region cache: the object list lives in a handful of regions, so most checks are two compares.
+    // Valid for one frame only, so a region freed later is never trusted from the cache.
+    static uintptr_t cacheLo = 0, cacheHi = 0;
+    static int cacheFrame = -1;
+    if (cacheFrame != g_frame) { cacheFrame = g_frame; cacheLo = cacheHi = 0; }
+    if (a >= cacheLo && a + n <= cacheHi) return true;
+    uintptr_t cur = a;
+    while (cur < a + n) {
+        MEMORY_BASIC_INFORMATION mbi;
+        if (!VirtualQuery(reinterpret_cast<void*>(cur), &mbi, sizeof(mbi))) return false;
+        const DWORD ok = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
+                         PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+        if (mbi.State != MEM_COMMIT || !(mbi.Protect & ok) || (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
+            return false;
+        uintptr_t end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+        if (cur == a) { cacheLo = reinterpret_cast<uintptr_t>(mbi.BaseAddress); cacheHi = end; }
+        cur = end;
+    }
+    return true;
+}
+
 // ---------------------------------------------------------------- keys
 static bool g_prevDown[256];
 
@@ -96,6 +120,12 @@ void LoadConfig() {
     GetPrivateProfileStringA("keys", "repair", "F7", buf, sizeof(buf), path);
     g_cfg.keyRepair = ParseKey(buf, VK_F7);
     g_cfg.secondSora = GetPrivateProfileIntA("coop", "second_sora", 1, path) != 0;
+    g_cfg.splitAuto = GetPrivateProfileIntA("coop", "split_auto", 0, path) != 0;
+    g_cfg.p2MenuHide = GetPrivateProfileIntA("coop", "p2_menu_hide", 1, path);
+    g_cfg.effectGuard = GetPrivateProfileIntA("coop", "effect_guard", 1, path) != 0;
+    g_cfg.lowHpBeep = GetPrivateProfileIntA("coop", "low_hp_beep", 0, path) != 0;
+    g_cfg.p2GaugeX = GetPrivateProfileIntA("coop", "p2_gauge_x", -230, path);
+    g_cfg.healProbe = GetPrivateProfileIntA("coop", "heal_probe", 0, path) != 0;
 }
 
 }  // namespace kc

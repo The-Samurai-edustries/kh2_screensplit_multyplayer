@@ -22,7 +22,7 @@ static uint32_t StaticHandle(uintptr_t ghidra) {
 uintptr_t Player() { return Global<uintptr_t>(PlayerPtr); }
 
 bool IsType(uintptr_t o, uintptr_t typeObj) {
-    if (!o || IsBadReadPtr(reinterpret_cast<void*>(o), 0x10)) return false;
+    if (!o || !Readable(reinterpret_cast<void*>(o), 0x10)) return false;
     return Field<uint32_t>(o, obj::TypeHandle) == StaticHandle(typeObj);
 }
 
@@ -36,6 +36,13 @@ bool InObjectList(uintptr_t o) {
     uintptr_t cur = Global<uintptr_t>(ObjectListHead);
     for (int guard = 0; cur && guard < 4096; guard++) {
         if (cur == o) { found = true; break; }
+        // E-Dustries: a link that points at unmapped memory (list mid-rebuild) used to fault here (crash
+        // 2026-12-15 01:25). Give up the walk and keep the last answer for this object instead.
+        if (!Readable(reinterpret_cast<void*>(cur + obj::ListNext), 4)) {
+            static int warned = 0;
+            if (warned++ < 5) Log("lista de objetos rota en %llx: se conserva el resultado anterior", Rel(cur));
+            return cacheObj == o ? cacheRes : false;
+        }
         cur = HandleToPtr(Field<uint32_t>(cur, obj::ListNext));
     }
     cacheFrame = g_frame; cacheObj = o; cacheRes = found;
@@ -47,7 +54,7 @@ bool IsLiveSora(uintptr_t o) { return IsType(o, SoraType) && InObjectList(o); }
 bool IsLiveGoofy(uintptr_t o) {
     if (!IsType(o, FriendType)) return false;
     uintptr_t brain = Field<uintptr_t>(o, obj::FriendBrain);
-    if (brain < 0x10000 || IsBadReadPtr(reinterpret_cast<void*>(brain), 8)) return false;
+    if (brain < 0x10000 || !Readable(reinterpret_cast<void*>(brain), 8)) return false;
     return *reinterpret_cast<uintptr_t*>(brain) == VA(GoofyBrainVt) && InObjectList(o);
 }
 

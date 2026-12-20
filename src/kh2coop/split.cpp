@@ -253,7 +253,9 @@ void Frame() {
     static bool joined = false;   // player 2 joining / leaving turns split screen on / off
     if (input::Joined() != joined) {
         joined = !joined;
-        g_wanted = joined;
+        // E-Dustries: one shared screen by default; joining only splits with [coop] split_auto=1.
+        // Leaving always ends the split. F8 (below) still toggles it by hand.
+        g_wanted = joined && g_cfg.splitAuto;
         Log("split %s (jugador 2 %s)", g_wanted ? "ON" : "OFF", joined ? "unido" : "fuera");
     }
     if (KeyPressed(g_cfg.keySplit)) {

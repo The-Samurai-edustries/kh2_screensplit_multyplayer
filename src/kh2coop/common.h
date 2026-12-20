@@ -30,6 +30,10 @@ extern int g_frame;
 bool Hook(const char* name, uintptr_t va, const char* sigHex, void* detour, void** original);
 bool CheckBytes(uintptr_t va, const char* sigHex);
 
+// E-Dustries: "can I read n bytes here?" without touching the memory (VirtualQuery, no exceptions).
+// IsBadReadPtr probes by faulting, and the game's .NET runtime turned one such fault into a stack overflow.
+bool Readable(const void* p, size_t n);
+
 // ---------------------------------------------------------------- keys
 // Rising-edge detection for keyboard keys (polled once per frame from the game thread).
 bool KeyPressed(int vk);
@@ -40,6 +44,12 @@ struct Config {
     int  keySplit    = VK_F8;   // toggle split screen
     int  keyRepair   = VK_F7;   // re-bind globals for a P2 Sora that existed before a core reload
     bool secondSora  = true;    // player 2 plays a second Sora (false: player 2 controls Goofy)
+    bool splitAuto   = false;   // E-Dustries: player 2 joining turns split screen on ([coop] split_auto=1)
+    int  p2MenuHide  = 1;       // E-Dustries: hide P2's command menu while the screen isn't split (0 off, 1, 2)
+    bool effectGuard = true;    // E-Dustries: dead-effect position guard (crash 2026-12-15 00:44)
+    bool lowHpBeep   = false;   // E-Dustries: the low-HP danger beep ([coop] low_hp_beep=1 brings it back)
+    int  p2GaugeX    = -230;    // E-Dustries: P2's HP gauge X offset (HUD units, 683 = screen width) while the screen is shared
+    bool healProbe   = false;   // E-Dustries: log who looks up Sora's battle status while P2 exists (potion bug hunt)
 };
 extern Config g_cfg;
 void LoadConfig();

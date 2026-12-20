@@ -118,9 +118,13 @@ static void h_HudDestroy() {
 
 static void h_Hud2DTask(intptr_t task) {
     uintptr_t o = Field<uintptr_t>(task, 0x20);
-#ifdef KH2COOP_DEBUG
-    uintptr_t vt = o ? Field<uintptr_t>(o, 0) : 1;
-    if (o && (vt < g_base || vt >= g_base + 0x2c00000)) {   // diagnosing: a HUD task whose object was wiped
+    // E-Dustries: always on (was debug-only). A HUD object freed while its 2D task still runs made the game
+    // call a garbage vtable at 0x1401667f6 (crashes 2026-12-15 01:25 and 01:47; the game's .NET handler then
+    // reported them as clr.dll stack overflows). Such a task is skipped, and logged once per object.
+    uintptr_t vt = 1;
+    if (o) vt = Readable(reinterpret_cast<void*>(o), 0x18) ? Field<uintptr_t>(o, 0) : 0;
+    if (o && (vt < g_base || vt >= g_base + 0x2c00000)) {   // a real vtable is inside the exe image
+        if (!vt) { static int bad = 0; if (bad++ < 5) Log("HUD: tarea %llx con objeto ilegible %llx", (unsigned long long)task, (unsigned long long)o); return; }
         static uintptr_t seen[32];
         static int n;
         bool known = false;
@@ -131,15 +135,37 @@ static void h_Hud2DTask(intptr_t task) {
                 (unsigned long long)task, (unsigned long long)o, (unsigned long long)vt, cmdmenu::PoolOf(o), Field<int32_t>(o, 0x14), Field<uint32_t>(o, 0x10),
                 Rel(Global<uintptr_t>(0x140abd250)), Rel(Global<uintptr_t>(0x140abd258)), Rel(Global<uintptr_t>(kPlayerGauge)));
             for (int i = 0; i < 3; i++) Log("  tabla HUD[%d] = %llx", i, Rel(Global<uintptr_t>(0x140abcfe8 + i * 8)));
+            Log("  (E-Dustries) indicador P2 %llx, menu P2 %d, split %d", (unsigned long long)g_gauge2,
+                (int)cmdmenu::OwnsHudObject(o), (int)split::Running());
         }
         return;
     }
-#endif
     uintptr_t p1 = kh2::Player(), p2 = party::P2Sora();
     if (o && o == Global<uintptr_t>(kPlayerGauge) && p1 && p2 && Field<uintptr_t>(o, 0x40) == p2)
         Field<uintptr_t>(o, 0x40) = p1;
     if (o && o == g_gauge2 && Field<uintptr_t>(o, 0x40) != p2) Field<uintptr_t>(o, 0x40) = p2;   // never a stale Sora
     if (cmdmenu::OwnsHudObject(o)) {   // P2's command menu pieces run in P2's HUD context
+        // E-Dustries: one shared screen = one command menu on screen (P1's).
+        //  p2_menu_hide=1: the piece updates as usual, then is taken back out of the manager's per-frame
+        //                  chain (task+0x18 = manager; +0x18 head, +0x20 tail, links = handle at obj+0xc),
+        //                  which Hud2DTask appends it to after its update (0x140166801..0x14016684c).
+        //  p2_menu_hide=2: the piece's task is skipped entirely (no update, no draw).
+        if (g_cfg.p2MenuHide && !split::Running()) {
+            if (g_cfg.p2MenuHide == 2) return;
+            uintptr_t mgr = Field<uintptr_t>(task, 0x18);
+            uintptr_t prevTail = Field<uintptr_t>(mgr, 0x20);
+            uint32_t prevLink = prevTail ? Field<uint32_t>(prevTail, 0xc) : 0;
+            uintptr_t prevHead = Field<uintptr_t>(mgr, 0x18);
+            cmdmenu::Enter();
+            o_Hud2DTask(task);
+            cmdmenu::Leave();
+            if (Field<uintptr_t>(mgr, 0x20) == o) {   // appended as the new tail: undo exactly that
+                Field<uintptr_t>(mgr, 0x20) = prevTail;
+                if (prevTail) Field<uint32_t>(prevTail, 0xc) = prevLink;
+                else Field<uintptr_t>(mgr, 0x18) = prevHead;
+            }
+            return;
+        }
         cmdmenu::Enter();
         o_Hud2DTask(task);
         cmdmenu::Leave();
@@ -162,7 +188,7 @@ void Frame() {
         if (p2) CreateGauge2(p2);
         return;
     }
-    SetGaugeOffsetX(g_gauge2, 0);
+    SetGaugeOffsetX(g_gauge2, split::Running() ? 0 : g_cfg.p2GaugeX);   // E-Dustries: beside P1's when shared
     // without a second Sora the gauge is hidden (Obj2D flag 2, as a group hide does), shown again on bind
     if (p2) Field<uint32_t>(g_gauge2, 0x10) &= ~2u;
     else Field<uint32_t>(g_gauge2, 0x10) |= 2u;
@@ -175,6 +201,19 @@ void Frame() {
             g_p2Flags |= 0x1e;                            // everything changed
         }
     }
+}
+
+// E-Dustries: low-HP danger beep. Every gauge (both Soras' too) starts it through DangerBeepStart (0x1401dcc60:
+// flag 0x140ad8040 = 1, then looping SE 9 of bank 2 via 0x1401df790) and stops it through 0x1401dcc30 (flag = 0,
+// stop SE 9); 0x1401dcb30 reads the flag. With low_hp_beep=0 the flag is still set, so the gauges' state machine
+// (and the red HP bar) works as usual, but no sound starts; the stop call then stops a sound that isn't playing.
+static const uintptr_t kDangerBeepFlag = 0x140ad8040;
+using VoidFn0 = void (*)();
+static VoidFn0 o_DangerBeepStart;
+
+static void h_DangerBeepStart() {
+    if (g_cfg.lowHpBeep) { o_DangerBeepStart(); return; }
+    Global<uint8_t>(kDangerBeepFlag) = 1;
 }
 
 // Core unload: the game's gauge goes back to its own place.
@@ -192,6 +231,8 @@ bool Install() {
         && Hook("HudNotify4", kNotify[3], "4c8d0d7147950033d2498bc14c8d057d", (void*)h_Notify<3>, (void**)&o_Notify[3])
         && Hook("HudCreate", 0x14016c3a0, "48895c241848897c242041564883ec20", (void*)h_HudCreate, (void**)&o_HudCreate)
         && Hook("HudDestroy", 0x14016c2b0, "40534883ec20488b0da30f950033db48", (void*)h_HudDestroy, (void**)&o_HudDestroy)
+        && Hook("DangerBeepStart", 0x1401dcc60, "4883ec384533c0c605d2b38f000141b9", (void*)h_DangerBeepStart,
+                (void**)&o_DangerBeepStart)
         && CheckBytes(0x14016b6f0, "48895c240848896c2410488974241848")    // GAUGE_PLAYER constructor
         && CheckBytes(0x14017f270, "48895c24105556574154415541564157");   // GAUGE_PLAYER Init
 }
