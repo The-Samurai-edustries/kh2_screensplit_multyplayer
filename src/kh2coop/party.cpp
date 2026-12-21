@@ -705,6 +705,7 @@ static void HpWatchFrame() {
 // changer 0x1403d2eb0 ignores hits). After p2_revive_sec, or when player 1 uses a healing item, the game's own
 // revive (0x1403c3c30: clears the flag, plays the get-up motion 0x37 when lying) brings player 2 back with half
 // HP. Player 2 dying in a Drive form keeps the game's form death (and its game over): the down motion is Sora's.
+static ULONGLONG g_watchUntil;
 static bool P2GoDown(uintptr_t obj) {
     if (!g_cfg.p2Revive || !obj || obj != P2Sora()) return false;
     if (GameFn<bool (*)(uintptr_t)>(0x1403aa4f0)(obj)) {   // in a Drive form
@@ -716,6 +717,7 @@ static bool P2GoDown(uintptr_t obj) {
     g_downP2 = obj;
     g_downAt = GetTickCount64();
     g_reviveReq = false;
+    g_watchUntil = GetTickCount64() + 5000;
     Log("Sora P2 derribado (sin game over): se levanta en %d s o con un objeto de curacion de P1", g_cfg.p2ReviveSec);
     return true;
 }
@@ -738,16 +740,34 @@ static void ReviveFrame() {
     uint32_t* s = Field<uint32_t*>(p2, kh2::obj::Status);
     if (!s) return;
     int half = (int)(s[1] + 1) / 2;
-    GameFn<int (*)(uintptr_t, int)>(0x1403c3c30)(p2, half);               // revive: flag off, get-up motion
-    GameFn<int (*)(uint32_t*, int, int)>(0x1403c0860)(s, half, 0);        // HP + half, clamped
+    // .13 used the game's revive (0x1403c3c30: get-up motion 0x37) + idle action: player 2 stayed in a T-pose,
+    // unable to move. .14 tried three ways (2026-12-20 test, log 12-20-revive-variants.log): only this one gets
+    // player 2 moving again (motion 6 -> 1 -> 2, idle action); the game's revive alone left action 41 + motion 0x36.
+    using MotionFn = void (*)(uintptr_t motion, int id, float a, float b);
+    Field<uint32_t>(p2, 0x9b8) &= ~4u;                                    // downed flag off
     GameFn<void (*)(uintptr_t, int)>(0x1403b4da0)(p2, 0);                 // action 41 -> idle
+    GameFn<MotionFn>(0x1403c86a0)(p2 + 0x158, 0, 0.0f, 0.0f);            // motion 0 (stand) at once
+    GameFn<int (*)(uint32_t*, int, int)>(0x1403c0860)(s, half, 0);        // HP + half, clamped
     Log("Sora P2 se levanta (%s): HP %u/%u", why, s[0], s[1]);
+    g_watchUntil = GetTickCount64() + 5000;
+}
+
+// Logs player 2's action / motion / flags while they change, for 5 s after going down or getting up.
+static void DownWatchFrame() {
+    uintptr_t p2 = P2Sora();
+    if (!g_cfg.healProbe || !p2 || GetTickCount64() > g_watchUntil) return;   // diagnostics only
+    static uint32_t la, lm, lf, ls;
+    uint32_t a = Field<uint32_t>(p2, 0xc), m = Field<uint32_t>(p2, 0x180), f = Field<uint32_t>(p2, 0x9b8), st = Field<uint32_t>(p2, 0xde0);
+    if (a == la && m == lm && f == lf && st == ls) return;
+    la = a; lm = m; lf = f; ls = st;
+    Log("sonda P2: accion %08x movimiento %x banderas %08x estado %x", a, m, f, st);
 }
 
 void Frame() {
     HpWatchFrame();
     FindP2Sora();
     ReviveFrame();
+    DownWatchFrame();
     if (g_repairFrames > 0) { g_repairFrames--; RepairP1Pointers(g_repairP1, P2Sora()); }
     FollowJoin();
     if (KeyPressed(g_cfg.keyRepair)) RepairExisting();
@@ -785,7 +805,7 @@ bool Install() {
         && Hook("SoraDeath2", 0x1404051e0, "40534883ec208b0514c26002488bd9c1", (void*)h_SoraDeath2, (void**)&o_SoraDeath2)   // E-Dustries
         && CheckBytes(0x140405a00, "40534883ec20488bd9e8124bfdff84c0")    // E-Dustries: Sora go-down
         && CheckBytes(0x1403d2e80, "8389b8090000044881c14c060000e94d")    // E-Dustries: downed flag on
-        && CheckBytes(0x1403c3c30, "40564883ec3083a1b8090000fb8bf283")    // E-Dustries: revive (flag off, get up)
+        && CheckBytes(0x1403c86a0, "48895c24084889742410574883ec400f")    // E-Dustries: play motion
         && CheckBytes(0x1403c0860, "4963c04c8d0440468b0c81428b448108")    // E-Dustries: stat add, clamped
         && CheckBytes(0x1403b4da0, "48895c2408574883ec20488bf98bda8b")    // E-Dustries: set action
         && CheckBytes(0x1403aa4f0, "40534883ec20488bd9e822b6000083f8")    // E-Dustries: in a Drive form
