@@ -656,7 +656,8 @@ static LONG CALLBACK HpWatchHandler(EXCEPTION_POINTERS* e) {
         seen[n++] = key;
         uintptr_t p2 = P2Sora();
         uint32_t* s2 = p2 ? Field<uint32_t*>(p2, kh2::obj::Status) : nullptr;
-        Log("sonda: HP %s %d -> %d escrito desde %llx <- %llx <- %llx <- %llx <- %llx (HP P2 %u)%s", g_cfg.healProbe == 2 ? "P2" : "P1",
+        static const char* kWhat[] = {"?", "HP P1", "HP P2", "Drive P1", "Drive P2"};
+        Log("sonda: %s %08x -> %08x escrito desde %llx <- %llx <- %llx <- %llx <- %llx (HP P2 %u)%s", kWhat[(g_cfg.healProbe >= 1 && g_cfg.healProbe <= 4) ? g_cfg.healProbe : 0],
             was, now, Rel(rip), Rel(st[0]), Rel(st[1]), Rel(st[2]), Rel(st[3]), s2 ? s2[0] : 0, InP2Update() ? " [update P2]" : "");
     }
     return EXCEPTION_CONTINUE_EXECUTION;
@@ -686,14 +687,19 @@ static void HpSet(uintptr_t addr, bool wait) {
     if (!h) return;
     if (wait) WaitForSingleObject(h, 2000);
     CloseHandle(h);
-    if (addr) Log("sonda: vigilando HP de %s en %llx", g_cfg.healProbe == 2 ? "P2" : "P1", Rel(addr));
+    if (addr) Log("sonda: vigilando %d en %llx", g_cfg.healProbe, Rel(addr));
 }
 
 static void HpWatchFrame() {
     g_hpThread = GetCurrentThreadId();
     uintptr_t p1 = kh2::Player(), p2 = P2Sora();
     uintptr_t want = 0;
-    if (g_cfg.healProbe && p1 && p2 && !g_shuttingDown) want = Field<uintptr_t>(g_cfg.healProbe == 2 ? p2 : p1, kh2::obj::Status);
+    // heal_probe: 1 = P1's HP, 2 = P2's HP, 3 = P1's Drive bytes (slot +0x1b0: tenths, bars, max, form level), 4 = P2's
+    int hp = g_cfg.healProbe;
+    if (hp && p1 && p2 && !g_shuttingDown) {
+        uintptr_t s = Field<uintptr_t>((hp == 2 || hp == 4) ? p2 : p1, kh2::obj::Status);
+        want = s ? s + (hp >= 3 ? 0x1b0 : 0) : 0;
+    }
     if (want && !g_hpVeh) g_hpVeh = AddVectoredExceptionHandler(1, HpWatchHandler);
     HpSet(want, false);
 }
