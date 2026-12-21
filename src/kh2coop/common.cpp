@@ -128,6 +128,7 @@ void LoadConfig() {
     g_cfg.p2Sync = GetPrivateProfileIntA("coop", "p2_sync", 1, path) != 0;
     g_cfg.p2Revive = GetPrivateProfileIntA("coop", "p2_revive", 1, path) != 0;
     g_cfg.p2ReviveSec = GetPrivateProfileIntA("coop", "p2_revive_sec", 15, path);
+    g_cfg.shareHeals = GetPrivateProfileIntA("coop", "share_heals", 1, path) != 0;
     g_cfg.healProbe = GetPrivateProfileIntA("coop", "heal_probe", 0, path);
 }
 

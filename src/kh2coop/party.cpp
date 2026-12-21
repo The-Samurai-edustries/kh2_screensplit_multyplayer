@@ -776,6 +776,45 @@ static void DownWatchFrame() {
     Log("sonda P2: accion %08x movimiento %x banderas %08x estado %x", a, m, f, st);
 }
 
+// E-Dustries shared heals (2026-12-20): Cure healed only player 1 (it heals the player and the party table,
+// which player 2's Sora is not in). Every HP gain of one Sora through the stat changer
+// (0x1403d2eb0(obj, amount, index, flag); method form 0x1403d2c50(self, obj, ...)) is given to the other Sora
+// too. A downed player 2 is not healed directly (the changer's own revive branch leaves a T-pose): it gets up
+// through ReviveFrame instead.
+using StatChangeFn = int (*)(uintptr_t obj, int amount, int index, bool flag);
+using StatChangeMFn = int (*)(uintptr_t self, uintptr_t obj, int amount, int index, bool flag);
+static StatChangeFn o_StatChange;
+static StatChangeMFn o_StatChangeM;
+static bool g_mirroring;
+static void MirrorHeal(uintptr_t obj, int amount, int index) {
+    if (!g_cfg.shareHeals || g_mirroring || amount <= 0 || index != 0) return;
+    uintptr_t p1 = kh2::Player(), p2 = P2Sora();
+    if (!p1 || !p2 || (obj != p1 && obj != p2)) return;
+    if (g_downP2 == p2) {
+        if (obj == p1 && !g_reviveReq) { g_reviveReq = true; Log("curacion de P1 (%d): levanta al Sora P2 derribado", amount); }
+        return;
+    }
+    uintptr_t other = obj == p1 ? p2 : p1;
+    uint32_t* s = Field<uint32_t*>(other, kh2::obj::Status);
+    uint32_t before = s ? s[0] : 0;
+    g_mirroring = true;
+    o_StatChange(other, amount, 0, false);
+    g_mirroring = false;
+    static int n = 0;
+    if (n++ < 30) Log("curacion compartida: %s +%d -> %s (HP %u -> %u)", obj == p1 ? "P1" : "P2", amount,
+                      obj == p1 ? "P2" : "P1", before, s ? s[0] : 0);
+}
+static int h_StatChange(uintptr_t obj, int amount, int index, bool flag) {
+    int r = o_StatChange(obj, amount, index, flag);
+    MirrorHeal(obj, amount, index);
+    return r;
+}
+static int h_StatChangeM(uintptr_t self, uintptr_t obj, int amount, int index, bool flag) {
+    int r = o_StatChangeM(self, obj, amount, index, flag);
+    MirrorHeal(obj, amount, index);
+    return r;
+}
+
 void Frame() {
     HpWatchFrame();
     FindP2Sora();
@@ -815,6 +854,8 @@ bool Install() {
         && CheckBytes(0x1403ba720, "40534883ec20488bd9e84254000084c0")    // object alive
         && CheckBytes(0x1403c38f0, "40534883ec20488bd9e85200000084c0")    // member able
         && CheckBytes(0x1402be8a0, "40534883ec2081490c01000100488bd9")    // effect kill
+        && Hook("StatChange", 0x1403d2eb0, "48895c241048896c2418564883ec2048", (void*)h_StatChange, (void**)&o_StatChange)   // E-Dustries
+        && Hook("StatChangeM", 0x1403d2c50, "48895c241048896c2418564883ec2048", (void*)h_StatChangeM, (void**)&o_StatChangeM)   // E-Dustries
         && Hook("SoraDeath", 0x140404d60, "40534883ec208b0594c66002488bdac1", (void*)h_SoraDeath, (void**)&o_SoraDeath)   // E-Dustries
         && Hook("SoraDeath2", 0x1404051e0, "40534883ec208b0514c26002488bd9c1", (void*)h_SoraDeath2, (void**)&o_SoraDeath2)   // E-Dustries
         && CheckBytes(0x140405a00, "40534883ec20488bd9e8124bfdff84c0")    // E-Dustries: Sora go-down
