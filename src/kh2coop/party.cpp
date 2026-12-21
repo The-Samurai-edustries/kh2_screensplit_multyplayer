@@ -174,7 +174,7 @@ static uint32_t* h_StatusSlotFor(int charId) {
     uint32_t* r = StatusSlotForImpl(charId);
     // E-Dustries heal probe: potions don't heal player 2. Log each new caller chain (with both HPs) that
     // looks Sora up while player 2 exists, so the potion's caller shows up at the time it's used.
-    if (g_cfg.healProbe && charId == 1 && P2Sora()) {
+    if (g_cfg.healProbe == 1 && charId == 1 && P2Sora()) {
         static uintptr_t seen[96]; static int n;
         if (n < 96) {
             void* frames[6];
@@ -236,10 +236,19 @@ static uint32_t* LookupHiding(uint32_t* hidden, int charId) {
 // target) doesn't record who used it, and with two Soras "Sora" meant player 1, so player 2's Potion healed
 // player 1 (2026-12-15). Samurai's call: a heal for Sora heals both Soras.
 static bool g_itemForP2 = false;
+// E-Dustries downed state (see h_SoraDeath): the downed player-2 Sora, when it went down, and a revive request.
+static uintptr_t g_downP2;
+static ULONGLONG g_downAt;
+static bool g_reviveReq;
 using ItemHealOneFn = uint64_t (*)(uintptr_t item, int charId, int a, int b);
 static ItemHealOneFn o_ItemHealOne;
 static uint64_t h_ItemHealOne(uintptr_t item, int charId, int a, int b) {
     uint64_t r = o_ItemHealOne(item, charId, a, b);
+    if (charId == 1 && g_downP2 && g_downP2 == P2Sora() && !g_itemForP2) {
+        g_reviveReq = true;   // player 1's heal gets the downed player 2 back up (ReviveFrame)
+        Log("objeto de P1: levanta al Sora P2 derribado");
+        return r;
+    }
     if (charId == 1 && P2Sora() && !g_itemForP2) {
         static int n = 0;
         uintptr_t p2 = P2Sora();
@@ -647,8 +656,8 @@ static LONG CALLBACK HpWatchHandler(EXCEPTION_POINTERS* e) {
         seen[n++] = key;
         uintptr_t p2 = P2Sora();
         uint32_t* s2 = p2 ? Field<uint32_t*>(p2, kh2::obj::Status) : nullptr;
-        Log("curacion? HP P1 %d -> %d escrito desde %llx <- %llx <- %llx <- %llx <- %llx (HP P2 %u)%s", was, now, Rel(rip),
-            Rel(st[0]), Rel(st[1]), Rel(st[2]), Rel(st[3]), s2 ? s2[0] : 0, InP2Update() ? " [update P2]" : "");
+        Log("sonda: HP %s %d -> %d escrito desde %llx <- %llx <- %llx <- %llx <- %llx (HP P2 %u)%s", g_cfg.healProbe == 2 ? "P2" : "P1",
+            was, now, Rel(rip), Rel(st[0]), Rel(st[1]), Rel(st[2]), Rel(st[3]), s2 ? s2[0] : 0, InP2Update() ? " [update P2]" : "");
     }
     return EXCEPTION_CONTINUE_EXECUTION;
 }
@@ -677,21 +686,68 @@ static void HpSet(uintptr_t addr, bool wait) {
     if (!h) return;
     if (wait) WaitForSingleObject(h, 2000);
     CloseHandle(h);
-    if (addr) Log("sonda de curacion: vigilando HP de P1 en %llx", Rel(addr));
+    if (addr) Log("sonda: vigilando HP de %s en %llx", g_cfg.healProbe == 2 ? "P2" : "P1", Rel(addr));
 }
 
 static void HpWatchFrame() {
     g_hpThread = GetCurrentThreadId();
     uintptr_t p1 = kh2::Player(), p2 = P2Sora();
     uintptr_t want = 0;
-    if (g_cfg.healProbe && p1 && p2 && !g_shuttingDown) want = Field<uintptr_t>(p1, kh2::obj::Status);
+    if (g_cfg.healProbe && p1 && p2 && !g_shuttingDown) want = Field<uintptr_t>(g_cfg.healProbe == 2 ? p2 : p1, kh2::obj::Status);
     if (want && !g_hpVeh) g_hpVeh = AddVectoredExceptionHandler(1, HpWatchHandler);
     HpSet(want, false);
+}
+
+// E-Dustries: player 2 goes down instead of dying (2026-12-20). At 0 HP the Sora death handler (0x140404d60,
+// method form; twin 0x1404051e0 taking the Sora directly) runs the go-down (0x140405a00: lying motion 0x36,
+// action 41 YS::ACTION_DEADSORA) and then starts the game over (0x1403aabe0(90 frames)). For player 2's Sora
+// only the go-down runs, plus the game's downed flag (0x1403d2e80: obj+0x9b8 bit 2; while it is set the stat
+// changer 0x1403d2eb0 ignores hits). After p2_revive_sec, or when player 1 uses a healing item, the game's own
+// revive (0x1403c3c30: clears the flag, plays the get-up motion 0x37 when lying) brings player 2 back with half
+// HP. Player 2 dying in a Drive form keeps the game's form death (and its game over): the down motion is Sora's.
+static bool P2GoDown(uintptr_t obj) {
+    if (!g_cfg.p2Revive || !obj || obj != P2Sora()) return false;
+    if (GameFn<bool (*)(uintptr_t)>(0x1403aa4f0)(obj)) {   // in a Drive form
+        Log("Sora P2 cae en forma de Drive: muerte normal del juego");
+        return false;
+    }
+    GameFn<void (*)(uintptr_t)>(0x140405a00)(obj);   // go down
+    GameFn<void (*)(uintptr_t)>(0x1403d2e80)(obj);   // downed flag
+    g_downP2 = obj;
+    g_downAt = GetTickCount64();
+    g_reviveReq = false;
+    Log("Sora P2 derribado (sin game over): se levanta en %d s o con un objeto de curacion de P1", g_cfg.p2ReviveSec);
+    return true;
+}
+using SoraDeathFn = void (*)(uintptr_t self, uintptr_t obj);
+static SoraDeathFn o_SoraDeath;
+static void h_SoraDeath(uintptr_t self, uintptr_t obj) { if (!P2GoDown(obj)) o_SoraDeath(self, obj); }
+using SoraDeath2Fn = void (*)(uintptr_t obj);
+static SoraDeath2Fn o_SoraDeath2;
+static void h_SoraDeath2(uintptr_t obj) { if (!P2GoDown(obj)) o_SoraDeath2(obj); }
+
+static void ReviveFrame() {
+    if (!g_downP2) return;
+    uintptr_t p2 = P2Sora();
+    if (p2 != g_downP2) { g_downP2 = 0; g_reviveReq = false; return; }   // replaced (zone load): back with full HP
+    bool timeUp = g_cfg.p2ReviveSec > 0 && GetTickCount64() - g_downAt >= (ULONGLONG)g_cfg.p2ReviveSec * 1000;
+    if (!timeUp && !g_reviveReq) return;
+    const char* why = g_reviveReq ? "objeto de P1" : "tiempo";
+    g_downP2 = 0;
+    g_reviveReq = false;
+    uint32_t* s = Field<uint32_t*>(p2, kh2::obj::Status);
+    if (!s) return;
+    int half = (int)(s[1] + 1) / 2;
+    GameFn<int (*)(uintptr_t, int)>(0x1403c3c30)(p2, half);               // revive: flag off, get-up motion
+    GameFn<int (*)(uint32_t*, int, int)>(0x1403c0860)(s, half, 0);        // HP + half, clamped
+    GameFn<void (*)(uintptr_t, int)>(0x1403b4da0)(p2, 0);                 // action 41 -> idle
+    Log("Sora P2 se levanta (%s): HP %u/%u", why, s[0], s[1]);
 }
 
 void Frame() {
     HpWatchFrame();
     FindP2Sora();
+    ReviveFrame();
     if (g_repairFrames > 0) { g_repairFrames--; RepairP1Pointers(g_repairP1, P2Sora()); }
     FollowJoin();
     if (KeyPressed(g_cfg.keyRepair)) RepairExisting();
@@ -725,6 +781,14 @@ bool Install() {
         && CheckBytes(0x1403ba720, "40534883ec20488bd9e84254000084c0")    // object alive
         && CheckBytes(0x1403c38f0, "40534883ec20488bd9e85200000084c0")    // member able
         && CheckBytes(0x1402be8a0, "40534883ec2081490c01000100488bd9")    // effect kill
+        && Hook("SoraDeath", 0x140404d60, "40534883ec208b0594c66002488bdac1", (void*)h_SoraDeath, (void**)&o_SoraDeath)   // E-Dustries
+        && Hook("SoraDeath2", 0x1404051e0, "40534883ec208b0514c26002488bd9c1", (void*)h_SoraDeath2, (void**)&o_SoraDeath2)   // E-Dustries
+        && CheckBytes(0x140405a00, "40534883ec20488bd9e8124bfdff84c0")    // E-Dustries: Sora go-down
+        && CheckBytes(0x1403d2e80, "8389b8090000044881c14c060000e94d")    // E-Dustries: downed flag on
+        && CheckBytes(0x1403c3c30, "40564883ec3083a1b8090000fb8bf283")    // E-Dustries: revive (flag off, get up)
+        && CheckBytes(0x1403c0860, "4963c04c8d0440468b0c81428b448108")    // E-Dustries: stat add, clamped
+        && CheckBytes(0x1403b4da0, "48895c2408574883ec20488bf98bda8b")    // E-Dustries: set action
+        && CheckBytes(0x1403aa4f0, "40534883ec20488bd9e822b6000083f8")    // E-Dustries: in a Drive form
         && Hook("ItemHealOne", 0x1403c4b80, "48895c240848896c2410488974241848", (void*)h_ItemHealOne, (void**)&o_ItemHealOne)   // E-Dustries
         && Hook("SlotWriteBack", 0x1403c2120, "40534883ec20488bd98b8950020000e8", (void*)h_SlotWriteBack, (void**)&o_SlotWriteBack)
         && Hook("ObjPreload", 0x1403e0460, "48895c24104889742418574883ec208b", (void*)h_ObjPreload, (void**)&o_ObjPreload)
