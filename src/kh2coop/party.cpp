@@ -92,21 +92,23 @@ static const uint16_t kSoraLooks[5][7] = {
     {0x656, 0x669, 0x66b, 0x66d, 0x66f, 0x671, 0x960},   // Space Paranoids
     {0x657, 0x66a, 0x66c, 0x66e, 0x670, 0x672, 0x961},   // Timeless River
 };
-static bool g_lookFailed = false;   // the outfit's model never loaded this session: back to the normal look
 
 static uint32_t P2LookId(uint32_t soraId) {
     int look = g_cfg.p2Look;
-    if (look <= 0 || look > 4 || g_lookFailed || soraId != kSoraLooks[0][0]) return soraId;
+    if (look <= 0 || look > 4 || soraId != kSoraLooks[0][0]) return soraId;
     return kSoraLooks[look][0];
 }
 
-// A resource entry (ResFind 0x14039e1e0(name, -1)) exists as soon as its load is queued; its data pointer (+0x58)
-// stays null until the file is in memory. edustries.18 only checked that the entry existed: player 2 joined one frame
-// after the outfit was queued and the Sora constructor read the empty model (null read at 0x1403a6425 via
-// 0x1403e62e0, obj+0x920; crash dump 2026-12-21 02:47, entry "obj/P_EX100_WI.mdlx" with data 0, P_EX100.mdlx loaded).
+// Resource entries (list 0x1429f33c8; ResFind 0x14039e1e0(name, -1)): +1 state (0 queued / settled, 1..2 loading,
+// 3 ready), +2 references, +0x48 priority, +0x50 size, +0x58 address. An entry exists as soon as it is queued and gets
+// its address before the file is read, so only state 3 with an address counts as loaded.
+// The loader keeps the files packed in priority order and re-packs them in its GC pass (0x14039d460 -> 0x14039d590).
+// A new entry at Sora's priority (2300) therefore moves the weapons, Donald and Goofy; doing that in the middle of a
+// zone, with those objects alive, crashed the game (edustries.18 and .19, dumps of 2026-12-21). The outfit is only
+// ever requested by a zone load, before the zone's objects exist.
 static bool ResLoaded(const char* name) {
     uintptr_t e = GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0)(name, -1);
-    return e && Field<uintptr_t>(e, 0x58) != 0;
+    return e && Field<uint8_t>(e, 1) == 3 && Field<uintptr_t>(e, 0x58) != 0;
 }
 
 static bool ObjModelResident(uint32_t id) {
@@ -134,11 +136,15 @@ static uint32_t h_PartySlotObjId(int slot) {
     uint32_t id = o_PartySlotObjId(slot);
     if (!g_coopMode || slot != kGoofySlot || !id) return id;
     uint32_t soraId = GameFn<uint32_t (*)(int)>(0x140405190)(Persist().p2Form) & 0xFFFF;   // in player 2's form
-    // E-Dustries: player 2's outfit. Zone preloads resolve here too, so the outfit gets loaded; a spawn only gets the
-    // outfit once its model is in memory, otherwise normal Sora (always resident: player 1 is Sora).
+    // E-Dustries: player 2's outfit. A zone load's preload (no live player 1 yet) requests it; a spawn only gets it once
+    // it is in memory. Anything else stays normal Sora (always resident: player 1 is Sora).
     uint32_t lookId = P2LookId(soraId);
-    if (lookId != soraId && (g_inObjPreload || ObjModelResident(lookId))) soraId = lookId;
-    else if (lookId != soraId) Log("p2_look: el modelo %x aun no esta en memoria; P2 sale con el aspecto normal", lookId);
+    if (lookId != soraId) {
+        bool resident = ObjModelResident(lookId), zoneLoad = g_inObjPreload && !kh2::IsLiveSora(kh2::Player());
+        Log("p2_look: %s, modelo %x %s", g_inObjPreload ? (zoneLoad ? "precarga de zona" : "precarga a media zona") : "aparicion",
+            lookId, resident ? "en memoria" : zoneLoad ? "pedido" : "no esta: aspecto normal");
+        if (resident || zoneLoad) soraId = lookId;
+    }
     Log("hueco %d: objentry %x -> Sora %x", slot, id, soraId);
     g_pendingP2 = true;
     return soraId;
@@ -598,24 +604,6 @@ static bool SlotMemberModelReady() {
     return model && GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0)(model, -1) != 0;
 }
 
-// E-Dustries: joining in the middle of a zone spawns player 2 right away, so its outfit's model has to be loaded
-// first (a zone load preloads it by itself). Preload the outfit's entry and wait; after ~10 s give up on the
-// outfit for this session and use the normal look.
-static bool P2LookModelReady() {
-    uint32_t lookId = P2LookId(GameFn<uint32_t (*)(int)>(0x140405190)(Persist().p2Form) & 0xFFFF);
-    if (lookId == kSoraLooks[0][0] || lookId != P2LookId(kSoraLooks[0][0])) return true;   // no outfit in play
-    static int since = -1;
-    if (ObjModelResident(lookId)) { since = -1; return true; }
-    if (since < 0) { since = g_frame; o_ObjPreload(lookId, 0xffffffff, 0x1e); Log("p2_look: cargando el modelo %x", lookId); }
-    if (g_frame - since > 600) {
-        g_lookFailed = true;
-        since = -1;
-        Log("p2_look: el modelo %x no se cargo; P2 usa el aspecto normal", lookId);
-        return true;
-    }
-    return false;
-}
-
 static bool AbsorbedByPlayer1Form() {
     int charId = SlotMemberCharId();
     if (!Player1FormTakes(charId)) return false;
@@ -670,7 +658,7 @@ static void FollowJoin() {
     friendctl::Refresh();
     uintptr_t goofy = friendctl::Goofy();
     if (goofy) {
-        if (!g_coopMode && kh2::InIdleAction(goofy) && P2LookModelReady()) GoofyToSora(goofy);
+        if (!g_coopMode && kh2::InIdleAction(goofy)) GoofyToSora(goofy);
         return;
     }
     g_coopMode = true;   // spawns in Goofy's slot from now on (zone loads)
