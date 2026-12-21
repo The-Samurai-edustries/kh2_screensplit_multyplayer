@@ -554,6 +554,7 @@ static void SoraToGoofy(uintptr_t sora) {
 }
 
 static volatile bool g_shuttingDown = false;
+static volatile int g_shutdownFrame;   // E-Dustries: frame the unload started
 
 static void FollowJoin() {
     bool want = input::Joined() && g_cfg.secondSora && !g_shuttingDown;
@@ -563,7 +564,10 @@ static void FollowJoin() {
     // the middle of an action leaves that action's pending command / references behind.
     if (!want) {
         if (sora) {   // also a second Sora left over without player 2 (e.g. found after a core reload)
-            if (!kh2::InIdleAction(sora) && !g_shuttingDown) return;
+            // E-Dustries: during an unload, still wait up to ~3 s (180 frames) for an idle moment: destroying player 2
+            // mid-Cure crashed the game on 2026-12-20.
+            bool forced = g_shuttingDown && g_frame - g_shutdownFrame > 180;
+            if (!kh2::InIdleAction(sora) && !forced) return;
             if (!Player1FormTakes(SlotMemberCharId()) && !SlotMemberModelReady() && !g_shuttingDown) {
                 static int lastLog;
                 if (g_frame - lastLog > 120) { lastLog = g_frame; Log("esperando el modelo del companero para volver"); }
@@ -594,6 +598,9 @@ static void FindP2Sora() {
     static int last = -1000;
     if (P2Sora()) return;
     g_p2Sora = 0;
+    // E-Dustries: not while unloading. On 2026-12-20 a core swap turned player 2 back into Goofy, this search then
+    // found the Sora just destroyed (still in the object list) and turned it into Goofy again -> stack overflow.
+    if (g_shuttingDown) return;
     if (g_frame - last < 60) return;
     last = g_frame;
     uintptr_t found[4];
@@ -782,8 +789,9 @@ void Frame() {
 // Core unload (loader thread): player 2 leaves first, on the game thread, so nothing of player 2's (its
 // command menu above all, which needs this core's context switching) runs once the hooks are gone.
 void Shutdown() {
+    g_shutdownFrame = g_frame;
     g_shuttingDown = true;
-    for (int i = 0; i < 100 && P2Sora(); i++) Sleep(20);
+    for (int i = 0; i < 300 && P2Sora(); i++) Sleep(20);   // E-Dustries: up to 6 s (was 2 s), see FollowJoin
     HpSet(0, true);   // E-Dustries: clear the heal-probe watchpoint before this code goes away
     if (g_hpVeh) { RemoveVectoredExceptionHandler(g_hpVeh); g_hpVeh = nullptr; }
 }
