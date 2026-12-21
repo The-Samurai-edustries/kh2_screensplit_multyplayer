@@ -53,6 +53,7 @@ struct Config {
     bool p2Revive    = true;    // E-Dustries: player 2 at 0 HP goes down (no game over) and gets back up
     int  p2ReviveSec = 15;      // E-Dustries: seconds until a downed player 2 gets up on its own (0 = only player 1's heal)
     bool shareHeals  = true;    // E-Dustries: an HP gain of one Sora (Cure, ...) also heals the other
+    int  p2Look      = 0;       // E-Dustries: player 2's outfit in normal worlds. 0 normal, 1 Halloween Town, 2 Christmas Town, 3 Space Paranoids, 4 Timeless River
     int  healProbe   = 0;       // E-Dustries: diagnostics. 1 = watch P1's HP writes + StatusSlotFor callers, 2 = watch P2's HP writes + death actions
 };
 extern Config g_cfg;
