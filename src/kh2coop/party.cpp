@@ -100,19 +100,45 @@ static uint32_t P2LookId(uint32_t soraId) {
     return kSoraLooks[look][0];
 }
 
+// A resource entry (ResFind 0x14039e1e0(name, -1)) exists as soon as its load is queued; its data pointer (+0x58)
+// stays null until the file is in memory. edustries.18 only checked that the entry existed: player 2 joined one frame
+// after the outfit was queued and the Sora constructor read the empty model (null read at 0x1403a6425 via
+// 0x1403e62e0, obj+0x920; crash dump 2026-12-21 02:47, entry "obj/P_EX100_WI.mdlx" with data 0, P_EX100.mdlx loaded).
+static bool ResLoaded(const char* name) {
+    uintptr_t e = GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0)(name, -1);
+    return e && Field<uintptr_t>(e, 0x58) != 0;
+}
+
 static bool ObjModelResident(uint32_t id) {
     uintptr_t objentry = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(id);
     if (!objentry) return false;
     char name[96] = {};
     const char* model = GameFn<const char* (*)(uintptr_t, char*)>(0x1403e0b50)(objentry, name);
-    return model && GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0)(model, -1) != 0;
+    if (!model || !ResLoaded(model)) return false;
+    // The model's companion archive (<model>.a.<language>, queued with it) has to be in memory too.
+    char other[96] = {};
+    strncpy_s(other, model, _TRUNCATE);
+    char* dot = strrchr(other, '.');
+    if (!dot || _stricmp(dot, ".mdlx") != 0) return true;
+    static const char* kLangs[] = {".a.us", ".a.fm", ".a.uk", ".a.jp", ".a.fr", ".a.gr", ".a.it", ".a.sp"};
+    for (const char* lang : kLangs) {
+        strcpy_s(dot, sizeof(other) - (dot - other), lang);
+        if (GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0)(other, -1)) return ResLoaded(other);
+    }
+    return true;
 }
+
+static bool g_inObjPreload = false;   // resolving a party slot for a preload (the outfit is requested, not spawned)
 
 static uint32_t h_PartySlotObjId(int slot) {
     uint32_t id = o_PartySlotObjId(slot);
     if (!g_coopMode || slot != kGoofySlot || !id) return id;
     uint32_t soraId = GameFn<uint32_t (*)(int)>(0x140405190)(Persist().p2Form) & 0xFFFF;   // in player 2's form
-    soraId = P2LookId(soraId);   // E-Dustries: player 2's outfit (zone preloads resolve here too, so it gets loaded)
+    // E-Dustries: player 2's outfit. Zone preloads resolve here too, so the outfit gets loaded; a spawn only gets the
+    // outfit once its model is in memory, otherwise normal Sora (always resident: player 1 is Sora).
+    uint32_t lookId = P2LookId(soraId);
+    if (lookId != soraId && (g_inObjPreload || ObjModelResident(lookId))) soraId = lookId;
+    else if (lookId != soraId) Log("p2_look: el modelo %x aun no esta en memoria; P2 sale con el aspecto normal", lookId);
     Log("hueco %d: objentry %x -> Sora %x", slot, id, soraId);
     g_pendingP2 = true;
     return soraId;
@@ -187,7 +213,10 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
         o_ObjPreload(id, priority, x);
         g_coopMode = true;
     }
+    bool outer = g_inObjPreload;
+    g_inObjPreload = true;
     o_ObjPreload(id, priority, x);
+    g_inObjPreload = outer;
 }
 
 // Status slot pool: 80 x 0x278 at 0x142a17290. Slot fields: +0x250 handle of the character's save data,
