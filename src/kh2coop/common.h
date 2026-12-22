@@ -54,7 +54,7 @@ struct Config {
     int  p2ReviveSec = 15;      // E-Dustries: seconds until a downed player 2 gets up on its own (0 = only player 1's heal)
     bool shareHeals  = true;    // E-Dustries: an HP gain of one Sora (Cure, ...) also heals the other
     int  p2Look      = 0;       // E-Dustries: player 2's outfit in normal worlds. 0 normal, 1 Halloween Town, 2 Christmas Town, 3 Space Paranoids, 4 Timeless River
-    int  p2BookPage  = 0;       // E-Dustries: Zexion's book when it catches player 2: 0 = Sora in player 2's own form, 65..73 = always this page (67 = Goofy's)
+    int  p2BookPage  = 0;       // E-Dustries: Zexion's book when it catches player 2: 0 = Sora in player 2's own form, 65..73 = always this page, 74+ = first of 7 extra pages a mod added, one per form (base, Valor, Wisdom, Limit, Master, Final, Anti)
     int  healProbe   = 0;       // E-Dustries: diagnostics. 1 = watch P1's HP writes + StatusSlotFor callers, 2 = watch P2's HP writes + death actions
 };
 extern Config g_cfg;

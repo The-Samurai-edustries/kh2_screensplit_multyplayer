@@ -395,8 +395,10 @@ static void h_FormLoad(int form) {
 // E-Dustries: Zexion's book. Its page is a flat picture on the book's own model (object 0x97e, B_EX410), one per Sora
 // form plus Donald and Goofy. The book's script takes the captured character's party part (trap_obj_part) and, for a
 // Sora, player 1's form (trap_player_get_form reads g_Player+0xde0), then starts texture animation 65..73. So a
-// captured player 2 was shown in player 1's form. Here the page follows player 2's own form, or is a fixed one
-// (p2_book_page; Goofy's page 67 is free in co-op, since player 2 stands in his slot).
+// captured player 2 was shown in player 1's form. Here the page follows player 2's own form. p2_book_page: a fixed
+// original page, or (74+) the first of seven pages a mod added behind the originals, one per form. No original page is
+// free in co-op: player 2 stands in Donald's or Goofy's place depending on the area. A page the book doesn't have is
+// ignored by the engine (range check in 0x1401c06b0).
 using TrapFn = void (*)(uintptr_t args);
 static TrapFn o_TrapObjPart, o_TrapTexAnim;
 static uintptr_t g_lastPartObj;
@@ -416,8 +418,10 @@ static void h_TrapTexAnim(uintptr_t args) {
         if (entry && Field<uint32_t>(entry, 0) == 0x97e) {
             static const int kPages[7] = {65, 68, 69, 72, 70, 71, 73};   // base, Valor, Wisdom, Limit, Master, Final, Anti
             int form = Field<int32_t>(g_lastPartObj, 0xde0);
-            int want = g_cfg.p2BookPage >= 65 && g_cfg.p2BookPage <= 73 ? g_cfg.p2BookPage
-                     : form >= 0 && form < 7 ? kPages[form] : page;
+            bool known = form >= 0 && form < 7;
+            int want = g_cfg.p2BookPage >= 74 && known ? g_cfg.p2BookPage + form
+                     : g_cfg.p2BookPage >= 65 && g_cfg.p2BookPage <= 73 ? g_cfg.p2BookPage
+                     : known ? kPages[form] : page;
             Log("libro: P2 atrapado (forma %d), pagina %d en vez de %d", form, want, page);
             Field<int32_t>(args, 8) = want;
         }
