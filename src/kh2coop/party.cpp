@@ -392,6 +392,39 @@ static void h_FormLoad(int form) {
     o_FormLoad(form);
 }
 
+// E-Dustries: Zexion's book. Its page is a flat picture on the book's own model (object 0x97e, B_EX410), one per Sora
+// form plus Donald and Goofy. The book's script takes the captured character's party part (trap_obj_part) and, for a
+// Sora, player 1's form (trap_player_get_form reads g_Player+0xde0), then starts texture animation 65..73. So a
+// captured player 2 was shown in player 1's form. Here the page follows player 2's own form, or is a fixed one
+// (p2_book_page; Goofy's page 67 is free in co-op, since player 2 stands in his slot).
+using TrapFn = void (*)(uintptr_t args);
+static TrapFn o_TrapObjPart, o_TrapTexAnim;
+static uintptr_t g_lastPartObj;
+
+static uintptr_t TrapObj(uintptr_t args) {
+    uintptr_t ref = kh2::HandleToPtr(Field<uint32_t>(args, 0));
+    return ref ? kh2::HandleToPtr(Field<uint32_t>(ref, 4)) : 0;
+}
+static void h_TrapObjPart(uintptr_t args) {
+    g_lastPartObj = TrapObj(args);
+    o_TrapObjPart(args);
+}
+static void h_TrapTexAnim(uintptr_t args) {
+    int page = Field<int32_t>(args, 8);
+    if (page >= 65 && page <= 73 && page != 66 && page != 67 && g_lastPartObj && g_lastPartObj == P2Sora()) {
+        uintptr_t book = TrapObj(args), entry = book ? kh2::HandleToPtr(Field<uint32_t>(book, 8)) : 0;
+        if (entry && Field<uint32_t>(entry, 0) == 0x97e) {
+            static const int kPages[7] = {65, 68, 69, 72, 70, 71, 73};   // base, Valor, Wisdom, Limit, Master, Final, Anti
+            int form = Field<int32_t>(g_lastPartObj, 0xde0);
+            int want = g_cfg.p2BookPage >= 65 && g_cfg.p2BookPage <= 73 ? g_cfg.p2BookPage
+                     : form >= 0 && form < 7 ? kPages[form] : page;
+            Log("libro: P2 atrapado (forma %d), pagina %d en vez de %d", form, want, page);
+            Field<int32_t>(args, 8) = want;
+        }
+    }
+    o_TrapTexAnim(args);
+}
+
 static void* P2FormCtor(void* self, void* objentry, int form, uint64_t p4, void* pos, uint32_t yaw) {
     P2FormScope formScope;
     uintptr_t player = kh2::Player(), sora = Global<uintptr_t>(kh2::SoraPtr);
@@ -975,6 +1008,8 @@ bool Install() {
         && Hook("ObjPreload", 0x1403e0460, "48895c24104889742418574883ec208b", (void*)h_ObjPreload, (void**)&o_ObjPreload)
         && CheckBytes(0x1403e0660, "40535557415541574883ec30458be941")    // E-Dustries: ObjLoad
         && Hook("FormLoad", 0x1403e0630, "4883ec28e8574b020041b9070000008b", (void*)h_FormLoad, (void**)&o_FormLoad)   // E-Dustries
+        && Hook("TrapObjPart", 0x14042bae0, "40534883ec20488bd98b09e880170800", (void*)h_TrapObjPart, (void**)&o_TrapObjPart)   // E-Dustries
+        && Hook("TrapTexAnim", 0x14042f820, "40534883ec208b59088b09e840da0700", (void*)h_TrapTexAnim, (void**)&o_TrapTexAnim)   // E-Dustries
         && Hook("ObjUpdate", 0x1403bfd30, "40534883ec30488bd90f297424208b49", (void*)h_ObjUpdate, (void**)&o_ObjUpdate)
         && CheckBytes(0x1403d6fc0, "48895c2410574883ec3081a124010000")    // ExecCommand, called directly
         && CheckBytes(0x1403fe650, "48895c24084889742410574883ec20f3")    // SpawnFromEntryAt
