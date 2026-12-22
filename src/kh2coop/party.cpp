@@ -81,10 +81,10 @@ static ObjFn o_ObjUpdate;
 // ---------------------------------------------------------------- E-Dustries: player 2's outfit (p2_look)
 // Sora's world outfits are their own object entries (read from the game's 00objentry.bin, 2026-12-21): same
 // character id (1), type 0 (player), and Sora's own animation files, so an outfit is only a model swap.
-// Columns: base, Valor, Wisdom, Master, Final, Anti, Limit. Only the base column is used for now: a Drive form's
-// model is loaded by the form code (0x1403e0630(form), the normal form model), so player 2's forms keep the
-// normal look. Player 2 is only re-dressed where the world itself gives normal Sora (0x54): world outfits with
-// their own moves (Atlantica, the light cycle, ...) stay untouched.
+// Columns: base, Valor, Wisdom, Master, Final, Anti, Limit. The base look is loaded by the zone load
+// (h_PartySlotObjId), a form's look by the form change itself (h_FormLoad). Player 2 is only re-dressed where the
+// world itself gives normal Sora (the first row): world outfits with their own moves (Atlantica, the light cycle,
+// ...) stay untouched.
 static const uint16_t kSoraLooks[5][7] = {
     {0x054, 0x055, 0x056, 0x057, 0x058, 0x059, 0x95d},   // normal
     {0x2b5, 0x3e6, 0x3e7, 0x3e8, 0x3e9, 0x3ea, 0x95e},   // Halloween Town
@@ -95,8 +95,10 @@ static const uint16_t kSoraLooks[5][7] = {
 
 static uint32_t P2LookId(uint32_t soraId) {
     int look = g_cfg.p2Look;
-    if (look <= 0 || look > 4 || soraId != kSoraLooks[0][0]) return soraId;
-    return kSoraLooks[look][0];
+    if (look <= 0 || look > 4) return soraId;
+    for (int form = 0; form < 7; form++)
+        if (kSoraLooks[0][form] == soraId) return kSoraLooks[look][form];
+    return soraId;
 }
 
 // Resource entries (list 0x1429f33c8; ResFind 0x14039e1e0(name, -1)): +1 state (0 queued / settled, 1..2 loading,
@@ -223,6 +225,15 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     g_inObjPreload = true;
     o_ObjPreload(id, priority, x);
     g_inObjPreload = outer;
+    // E-Dustries: a zone load with player 2 in a Drive form also needs the base outfit, for the revert (same call as
+    // the party slot's own branch: ObjLoad 0x1403e0660(id, priority, 5, -1)).
+    if ((id & 0xfffffff) == 0x237 && g_coopMode && Persist().p2Form && !kh2::IsLiveSora(kh2::Player())) {
+        uint32_t baseId = GameFn<uint32_t (*)(int)>(0x140405190)(0) & 0xFFFF, lookId = P2LookId(baseId);
+        if (lookId != baseId) {
+            GameFn<void (*)(uint32_t, uint32_t, int, int)>(0x1403e0660)(lookId, priority, 5, -1);
+            Log("p2_look: P2 en forma %d, aspecto base %x pedido para revertir", Persist().p2Form, lookId);
+        }
+    }
 }
 
 // Status slot pool: 80 x 0x278 at 0x142a17290. Slot fields: +0x250 handle of the character's save data,
@@ -360,6 +371,26 @@ static uintptr_t g_p2SpawnGroup, g_p2SpawnEntry;
 // (0x142ae9fa8) holds the Sora being replaced in its first field.
 static const uintptr_t kFormCtorReturn = 0x14040d2b1;
 static const uintptr_t kFormContext = 0x142ae9fa8;
+
+// E-Dustries: player 2's outfit in a Drive form. The form change task (0x14040d000) waits for pending loads, drops the
+// old form files (priority 5000, the end of the packed list, so nothing alive moves), loads the new form here and then
+// builds the Sora from the object entry in its context (+0xc). Loading the outfit's form and putting its id in the
+// context is all it takes: ObjLoad 0x1403e0660 also brings the entry's animations and both Keyblades.
+using FormLoadFn = void (*)(int form);
+static FormLoadFn o_FormLoad;
+static void h_FormLoad(int form) {
+    uintptr_t ctx = Global<uintptr_t>(kFormContext);
+    if (ctx && g_p2Sora && Field<uintptr_t>(ctx, 0) == g_p2Sora && form > 0 && form < 7) {
+        uint32_t soraId = Field<uint32_t>(ctx, 0xc), lookId = P2LookId(soraId);
+        if (lookId != soraId && GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(lookId)) {
+            Field<uint32_t>(ctx, 0xc) = lookId;
+            GameFn<void (*)(uint32_t, uint32_t, int, int)>(0x1403e0660)(lookId, 5000, 4, 7);
+            Log("p2_look: forma %d con el modelo %x (en vez de %x)", form, lookId, soraId);
+            return;
+        }
+    }
+    o_FormLoad(form);
+}
 
 static void* P2FormCtor(void* self, void* objentry, int form, uint64_t p4, void* pos, uint32_t yaw) {
     P2FormScope formScope;
@@ -942,6 +973,8 @@ bool Install() {
         && Hook("ItemHealOne", 0x1403c4b80, "48895c240848896c2410488974241848", (void*)h_ItemHealOne, (void**)&o_ItemHealOne)   // E-Dustries
         && Hook("SlotWriteBack", 0x1403c2120, "40534883ec20488bd98b8950020000e8", (void*)h_SlotWriteBack, (void**)&o_SlotWriteBack)
         && Hook("ObjPreload", 0x1403e0460, "48895c24104889742418574883ec208b", (void*)h_ObjPreload, (void**)&o_ObjPreload)
+        && CheckBytes(0x1403e0660, "40535557415541574883ec30458be941")    // E-Dustries: ObjLoad
+        && Hook("FormLoad", 0x1403e0630, "4883ec28e8574b020041b9070000008b", (void*)h_FormLoad, (void**)&o_FormLoad)   // E-Dustries
         && Hook("ObjUpdate", 0x1403bfd30, "40534883ec30488bd90f297424208b49", (void*)h_ObjUpdate, (void**)&o_ObjUpdate)
         && CheckBytes(0x1403d6fc0, "48895c2410574883ec3081a124010000")    // ExecCommand, called directly
         && CheckBytes(0x1403fe650, "48895c24084889742410574883ec20f3")    // SpawnFromEntryAt
