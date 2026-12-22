@@ -132,6 +132,15 @@ static bool ObjModelResident(uint32_t id) {
     return true;
 }
 
+// The outfit's own right-hand Keyblade (WeaponObjId 0x1403e0cc0(objentry, hand): an outfit has its own weapon models,
+// and the Keyblade can be changed after the zone load). Building a Sora whose weapon is not in memory crashes.
+static bool OutfitResident(uint32_t id) {
+    if (!ObjModelResident(id)) return false;
+    uintptr_t objentry = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(id);
+    uint32_t weapon = GameFn<uint32_t (*)(uintptr_t, int)>(0x1403e0cc0)(objentry, 0);
+    return !weapon || ObjModelResident(weapon);
+}
+
 static bool g_inObjPreload = false;   // resolving a party slot for a preload (the outfit is requested, not spawned)
 
 static uint32_t h_PartySlotObjId(int slot) {
@@ -142,7 +151,7 @@ static uint32_t h_PartySlotObjId(int slot) {
     // it is in memory. Anything else stays normal Sora (always resident: player 1 is Sora).
     uint32_t lookId = P2LookId(soraId);
     if (lookId != soraId) {
-        bool resident = ObjModelResident(lookId), zoneLoad = g_inObjPreload && !kh2::IsLiveSora(kh2::Player());
+        bool resident = OutfitResident(lookId), zoneLoad = g_inObjPreload && !kh2::IsLiveSora(kh2::Player());
         Log("p2_look: %s, modelo %x %s", g_inObjPreload ? (zoneLoad ? "precarga de zona" : "precarga a media zona") : "aparicion",
             lookId, resident ? "en memoria" : zoneLoad ? "pedido" : "no esta: aspecto normal");
         if (resident || zoneLoad) soraId = lookId;
@@ -392,6 +401,25 @@ static void h_FormLoad(int form) {
     o_FormLoad(form);
 }
 
+// E-Dustries: the right-hand Keyblade of a form Sora is always looked up at priority 2301 (0x1403d7c70: the base Sora's
+// weapon, which the game knows is loaded), not at the form's own 5001. When player 2 joins in the middle of a zone the
+// base outfit is not loaded, so its Keyblade only comes with the form, at 5001; the lookup found nothing and the game
+// crashed (edustries.23, dump of 2026-12-22 17:32). While player 2's form Sora is built, a file missing at 2301 is
+// taken at whatever priority it has.
+using ResAcquireFn = uintptr_t (*)(const char* name, int priority);
+static ResAcquireFn o_ResAcquire;
+static uintptr_t h_ResAcquire(const char* name, int priority) {
+    if (g_inP2FormCtor && priority == 2301 && name) {
+        auto find = GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0);
+        if (!find(name, priority)) {
+            uintptr_t e = find(name, -1);
+            Log("p2_look: %s no esta en 2301, %s (%d)", name, e ? "se usa el de la forma" : "NO ESTA CARGADO", e ? Field<int32_t>(e, 0x48) : 0);
+            if (e) priority = -1;
+        }
+    }
+    return o_ResAcquire(name, priority);
+}
+
 // E-Dustries: Zexion's book. Its page is a flat picture on the book's own model (object 0x97e, B_EX410), one per Sora
 // form plus Donald and Goofy. The book's script takes the captured character's party part (trap_obj_part) and, for a
 // Sora, player 1's form (trap_player_get_form reads g_Player+0xde0), then starts texture animation 65..73. So a
@@ -438,7 +466,7 @@ static void* P2FormCtor(void* self, void* objentry, int form, uint64_t p4, void*
     // (a form change frees unreferenced models; otherwise player 2 reverts in the normal look until the next zone).
     if (objentry && (Field<uint32_t>((uintptr_t)objentry, 0) & 0xffff) == kSoraLooks[0][0]) {
         uint32_t lookId = P2LookId(kSoraLooks[0][0]);
-        if (lookId != kSoraLooks[0][0] && ObjModelResident(lookId)) {
+        if (lookId != kSoraLooks[0][0] && OutfitResident(lookId)) {
             uintptr_t e = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(lookId);
             if (e) objentry = (void*)e;
         }
@@ -986,6 +1014,8 @@ bool Install() {
         && Hook("PlayerBind", 0x1403aa850, "40534883ec208b15744f6602488bd985", (void*)h_PlayerBind, (void**)&o_PlayerBind)
         && Hook("DriveRequirement", 0x1404005e0, "40535741564883ec300fb741026683f8", (void*)h_DriveRequirement, (void**)&o_DriveRequirement)
         && Hook("AbsorbParty", 0x140400b20, "48895c24084889742410574883ec300f", (void*)h_AbsorbParty, (void**)&o_AbsorbParty)
+        && Hook("ResAcquire", 0x14039cc40, "40534883ec20e895150000488bd84885", (void*)h_ResAcquire, (void**)&o_ResAcquire)   // E-Dustries
+        && CheckBytes(0x1403e0cc0, "48895c2408574883ec206683794e0048")    // E-Dustries: weapon object id
         && CheckBytes(0x1403d6770, "40554883ec208b8120010000488be9c1")    // generic object destroy
         && CheckBytes(0x1403e0b50, "48895c2408574883ec204885d2488d79")    // ObjModelName
         && CheckBytes(0x14039e1e0, "48895c2408574883ec208bda488bf945")    // ResFind
