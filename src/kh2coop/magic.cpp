@@ -59,6 +59,29 @@ static CastMagicFn o_CastMagic;
 static ScriptStartFn o_ScriptStart;
 static bool g_p2Cast = false;
 
+// E-Dustries: player 2's Cure heals player 2. The heal part of the spell's script (entry 0x15, MAGIC_SHOT, started
+// by the caster's motion through 0x1403c6150) goes over "party members" 0..3 (0x1403d5c50: 0 = g_Player, 1..2 = the
+// friend table) and heals the ones near the spell's target. Player 2 is neither, so that player's own Cure only reached them
+// through player 1 (share_heals), i.e. not at all with player 1 out of range, as in most boss fights. While that
+// script runs (0x142a250b0 = the running script), member 0 is player 2 (cmdmenu.cpp, h_PartyMember).
+static const uintptr_t kRunningScript = 0x142a250b0;
+static const uint8_t kCureKind = 3;        // first byte of the spell's data (00battle 'magc')
+static const ULONGLONG kCureMs = 3000;     // the heal runs on the script's next update; never trust it for longer
+static bool g_p2CastCure = false;
+static uintptr_t g_cureScript = 0;         // player 2's last Cure script
+static ULONGLONG g_cureShot = 0;           // when its heal part started; 0 = not running
+
+static bool IsCure(uint32_t spell) {
+    for (int i = 0; i < kSpells; i++) {
+        uintptr_t data = Field<uintptr_t>(Entry(i), 0x48);
+        if (data && Field<uint16_t>(data, 0x26) == spell) return Field<uint8_t>(data, 0) == kCureKind;
+    }
+    return false;
+}
+
+bool P2CureRecent() { return g_cureShot && GetTickCount64() - g_cureShot < kCureMs; }
+bool P2CureRunning() { return g_cureScript && P2CureRecent() && Global<uintptr_t>(kRunningScript) == g_cureScript; }
+
 // E-Dustries: EffectPos 0x1402be970 = `mov rcx,[rcx+0x30]; jmp 0x1402c2fe0` (position of an effect instance).
 // A killed instance has +0x30 = 0, and the script syscall 0x14041e2c0 still asks for its position: the
 // returned pointer is garbage and the copy at 0x1401a8e65 faults (crash 2026-12-15 00:44, same as the
@@ -95,13 +118,22 @@ static void* h_CastMagic(uintptr_t caster, uint32_t spell, char flag) {
     bool p2 = caster && caster == party::P2Sora();
     if (p2) BuildContainers();   // e.g. first cast after a core reload in the middle of a zone
     g_p2Cast = p2;
+    g_p2CastCure = p2 && IsCure(spell);
     void* r = o_CastMagic(caster, spell, flag);
-    g_p2Cast = false;
+    g_p2Cast = g_p2CastCure = false;
     return r;
 }
 
 // Args: `count` {u32 handle/value, u32 tag} pairs: caster, container, level, ...
 static void h_ScriptStart(uintptr_t script, uintptr_t entry, uint32_t* args, int count) {
+    if ((uint32_t)entry == 0x14) {
+        if (g_p2CastCure) { g_cureScript = script; g_cureShot = 0; }
+        else if (script == g_cureScript) { g_cureScript = 0; g_cureShot = 0; }   // the address is another spell's now
+    } else if ((uint32_t)entry == 0x15 && script && script == g_cureScript) {
+        g_cureShot = GetTickCount64();
+        static int n = 0;
+        if (n++ < 40) Log("Cura de Sora P2: se cura a si mismo");
+    }
     if (g_p2Cast && (uint32_t)entry == 0x14 && args && count >= 2) {
         uintptr_t container = kh2::HandleToPtr(args[2]);
         for (int i = 0; i < kSpells; i++)

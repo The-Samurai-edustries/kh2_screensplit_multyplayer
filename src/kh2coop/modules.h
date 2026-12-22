@@ -78,6 +78,8 @@ int PoolOf(uintptr_t o);   // diagnostics
 // ---------------------------------------------------------------- player 2's magic effects (magic.cpp)
 namespace magic {
 bool Install();
+bool P2CureRunning();        // the script running now is the heal part of player 2's Cure
+bool P2CureRecent();         // ... or it was in the last seconds
 }
 
 // ---------------------------------------------------------------- diagnostics (debug.cpp, debug builds only)

@@ -907,10 +907,28 @@ static bool P2GoDown(uintptr_t obj) {
 }
 using SoraDeathFn = void (*)(uintptr_t self, uintptr_t obj);
 static SoraDeathFn o_SoraDeath;
-static void h_SoraDeath(uintptr_t self, uintptr_t obj) { if (!P2GoDown(obj)) o_SoraDeath(self, obj); }
+// The game's form death (0x14040cd80) sets the current form (save byte 0x1409acdd4) to 0. The killing hit lands outside
+// player 2's update, where that byte is player 1's: player 2's own form stayed set (back in Valor after the next zone
+// load, edustries.21-.24) and a form of player 1's was forgotten. Player 2's form death runs with player 2's form in place.
+static bool P2DiesInForm(uintptr_t obj) { return obj && obj == P2Sora() && GameFn<bool (*)(uintptr_t)>(0x1403aa4f0)(obj); }
+static void h_SoraDeath(uintptr_t self, uintptr_t obj) {
+    if (P2GoDown(obj)) return;
+    if (P2DiesInForm(obj)) { P2FormScope formScope; o_SoraDeath(self, obj); return; }
+    o_SoraDeath(self, obj);
+}
 using SoraDeath2Fn = void (*)(uintptr_t obj);
 static SoraDeath2Fn o_SoraDeath2;
-static void h_SoraDeath2(uintptr_t obj) { if (!P2GoDown(obj)) o_SoraDeath2(obj); }
+static void h_SoraDeath2(uintptr_t obj) {
+    if (P2GoDown(obj)) return;
+    if (P2DiesInForm(obj)) { P2FormScope formScope; o_SoraDeath2(obj); return; }
+    o_SoraDeath2(obj);
+}
+
+// Getting up in the middle of an enemy's combo meant going down again at once (2026-12-22: healed by an HP orb or Cure
+// in the same second player 2 fell). HP loss is ignored for a moment after getting up.
+static const ULONGLONG kSafeMs = 3000;
+static ULONGLONG g_safeUntil;
+static uintptr_t g_safeP2;
 
 static void ReviveFrame() {
     if (!g_downP2) return;
@@ -932,6 +950,8 @@ static void ReviveFrame() {
     GameFn<void (*)(uintptr_t, int)>(0x1403b4da0)(p2, 0);                 // action 41 -> idle
     GameFn<MotionFn>(0x1403c86a0)(p2 + 0x158, 0, 0.0f, 0.0f);            // motion 0 (stand) at once
     GameFn<int (*)(uint32_t*, int, int)>(0x1403c0860)(s, half, 0);        // HP + half, clamped
+    g_safeP2 = p2;
+    g_safeUntil = GetTickCount64() + kSafeMs;
     Log("Sora P2 se levanta (%s): HP %u/%u", why, s[0], s[1]);
     g_watchUntil = GetTickCount64() + 5000;
 }
@@ -972,16 +992,36 @@ static void MirrorHeal(uintptr_t obj, int amount, int index) {
     o_StatChange(other, amount, 0, false);
     g_mirroring = false;
     static int n = 0;
-    if (n++ < 30) Log("curacion compartida: %s +%d -> %s (HP %u -> %u)", obj == p1 ? "P1" : "P2", amount,
+    if (n++ < 30 || magic::P2CureRecent()) Log("curacion compartida: %s +%d -> %s (HP %u -> %u)", obj == p1 ? "P1" : "P2", amount,
                       obj == p1 ? "P2" : "P1", before, s ? s[0] : 0);
 }
+// Player 2's HP loss (amount < 0, index 0): true if it is ignored because player 2 just got up. hp = the HP before.
+static bool P2HitIgnored(uintptr_t obj, int amount, int index, int& hp) {
+    hp = 0;
+    if (amount >= 0 || index != 0 || !obj || obj != P2Sora()) return false;
+    uint32_t* s = Field<uint32_t*>(obj, kh2::obj::Status);
+    if (!s) return false;
+    hp = (int)s[0];
+    if (hp <= 0 || obj != g_safeP2 || GetTickCount64() >= g_safeUntil) return false;
+    Log("Sora P2 recien levantado: golpe de %d ignorado (HP %d)", -amount, hp);
+    return true;
+}
+static void LogP2Fall(int hp, int amount, int r) {
+    if (hp > 0 && r == 0) Log("golpe mortal a Sora P2: %d con HP %d", -amount, hp);
+}
 static int h_StatChange(uintptr_t obj, int amount, int index, bool flag) {
+    int hp;
+    if (P2HitIgnored(obj, amount, index, hp)) return hp;
     int r = o_StatChange(obj, amount, index, flag);
+    LogP2Fall(hp, amount, r);
     MirrorHeal(obj, amount, index);
     return r;
 }
 static int h_StatChangeM(uintptr_t self, uintptr_t obj, int amount, int index, bool flag) {
+    int hp;
+    if (P2HitIgnored(obj, amount, index, hp)) return hp;
     int r = o_StatChangeM(self, obj, amount, index, flag);
+    LogP2Fall(hp, amount, r);
     MirrorHeal(obj, amount, index);
     return r;
 }

@@ -235,6 +235,14 @@ static uintptr_t h_PartyMember(int i) {
 #ifdef KH2COOP_DEBUG
     LogCaller("PartyMember", g_context);
 #endif
+    if (magic::P2CureRunning()) {   // E-Dustries: player 2's own Cure (magic.cpp)
+        uintptr_t p2 = party::P2Sora();
+        if (i == 0 && p2) return p2;
+        uintptr_t m = o_PartyMember(i);
+        // Player 1 gets it through share_heals; without that, player 1 takes a free place among the allies in range.
+        if (!m && i == 1 && p2 && !g_cfg.shareHeals) return kh2::Player();
+        return m;
+    }
     if (i == 0 && P2Code())
         if (uintptr_t p2 = party::P2Sora()) return p2;
     return o_PartyMember(i);
