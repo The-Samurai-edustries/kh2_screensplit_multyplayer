@@ -31,7 +31,7 @@ static const int kDepth = 500;   // any distance inside the draw step's 1..40000
 static const uint32_t kDead = 1, kGroupHidden = 2, kHidden = 0x40, kFrozen = 0x100;
 
 using SpriteFn = void (*)(uintptr_t spr);
-static SpriteFn o_SpriteWorld, o_LockOnFree;
+static SpriteFn o_SpriteWorld, o_LockOnFree, o_LockOnDraw;
 
 static uintptr_t g_obj;    // our reticle, 0 = none
 static uintptr_t g_pool;   // the pool it came from
@@ -94,6 +94,34 @@ static void h_SpriteWorld(uintptr_t spr) {
     o_SpriteWorld(spr);
 }
 
+// The HUD's pictures share one place in texture memory. Each is loaded by a HUD object of its own that draws before the
+// sprites using it: the reticles' picture at 0xe74, the command menu's at 0x1450, the gauges' at 0x1770. The marker draws
+// after all of them, so it loads the reticles' picture again (the game does the same before some sprites, 0x14017e940)
+// and then puts back the picture that was there.
+static const uintptr_t kImageVtable = 0x1405b1a40;   // picture object: the picture itself is at +0x20
+
+static void LoadPicture(uintptr_t image) { GameFn<void (*)(uintptr_t)>(0x140191820)(image + 0x20); }
+
+// The last picture drawn before the marker in this frame's draw list (+0x18, next handle at +0xc), 0 = none.
+static uintptr_t PictureBefore(uintptr_t mgr, uintptr_t obj) {
+    uintptr_t last = 0;
+    int n = 0;
+    for (uintptr_t o = Field<uintptr_t>(mgr, 0x18); o && n < 4096; o = kh2::HandleToPtr(Field<uint32_t>(o, 0xc)), n++) {
+        if (o == obj) return last;
+        if (Field<uintptr_t>(o, 0) == VA(kImageVtable) && !(Flags(o) & (kGroupHidden | kHidden))) last = o;
+    }
+    return 0;
+}
+
+static void h_LockOnDraw(uintptr_t spr) {
+    uintptr_t image = Global<uintptr_t>(kImage);
+    if (!g_obj || spr != g_obj || !image) { o_LockOnDraw(spr); return; }
+    uintptr_t before = PictureBefore(g_mgr, spr);
+    LoadPicture(image);
+    o_LockOnDraw(spr);
+    if (before && before != image) LoadPicture(before);
+}
+
 // A reticle goes back to the pool: from here on that memory can become an enemy lock-on.
 static void h_LockOnFree(uintptr_t obj) {
     if (obj == g_obj) Forget();
@@ -142,6 +170,8 @@ void Shutdown() {
 bool Install() {
     static_assert(kLockOnSize > kSecond, "sprites live inside the reticle");
     return Hook("SpriteWorldUpdate", 0x14016b350, "40534883ec208b4110488bd9c1e808a8", (void*)h_SpriteWorld, (void**)&o_SpriteWorld)
+        && Hook("LockOnDraw", 0x14016abc0, "f30f2c05288044008b91080200003bd0", (void*)h_LockOnDraw, (void**)&o_LockOnDraw)
+        && CheckBytes(0x140191820, "40534883ec2080b9f000000000488bd9")    // load a picture into texture memory
         && Hook("LockOnFree", 0x14017bee0, "4c8b05b929940048b8bb073816e11fa7", (void*)h_LockOnFree, (void**)&o_LockOnFree)
         && CheckBytes(0x14017c570, "40534883ec204c8b0523239400496390")    // LockOn create(type)
         && CheckBytes(0x14016b3c0, "40534883ec20488bd98b49108bc1c1e8");   // sprite update

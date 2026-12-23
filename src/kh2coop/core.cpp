@@ -7,7 +7,7 @@
 
 using namespace kc;
 
-#define KH2COOP_VERSION "0.47-edustries.30"
+#define KH2COOP_VERSION "0.47-edustries.31"
 
 using VoidFn = void (*)();
 static VoidFn o_RenderPrep;
