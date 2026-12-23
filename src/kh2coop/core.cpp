@@ -7,7 +7,7 @@
 
 using namespace kc;
 
-#define KH2COOP_VERSION "0.47-edustries.33"
+#define KH2COOP_VERSION "0.47-edustries.34"
 
 using VoidFn = void (*)();
 static VoidFn o_RenderPrep;
@@ -20,6 +20,7 @@ static void h_RenderPrep() {
     hud::Frame();         // player 2 gauge
     marker::Frame();      // off-screen marker for player 2
     voice::Frame();       // player 2's battle voice
+    forms::Frame();       // file memory for both players' Drive forms
     debugtools::Frame();
     split::Frame();       // split-screen toggle / keep-alive (must run before the engine's RenderPrep)
     o_RenderPrep();
@@ -45,6 +46,7 @@ extern "C" __declspec(dllexport) bool CoreInit(LogFn log) {
            && hud::Install()
            && marker::Install()
            && voice::Install()
+           && forms::Install()
            && cmdmenu::Install()
            && magic::Install()
            && debugtools::Install();
@@ -54,8 +56,8 @@ extern "C" __declspec(dllexport) bool CoreInit(LogFn log) {
         return false;
     }
     Log("listo. pantalla dividida: tecla %d, jugador 2 como Sora: %d", g_cfg.keySplit, g_cfg.secondSora);
-    Log("E-Dustries: split_auto=%d p2_menu_hide=%d effect_guard=%d low_hp_beep=%d p2_gauge_x=%d heal_probe=%d p2_sync=%d p2_revive=%d/%ds share_heals=%d p2_look=%d p2_book_page=%d p2_marker=%d/%d p2_voice=%d",
-        g_cfg.splitAuto, g_cfg.p2MenuHide, g_cfg.effectGuard, g_cfg.lowHpBeep, g_cfg.p2GaugeX, g_cfg.healProbe, g_cfg.p2Sync, g_cfg.p2Revive, g_cfg.p2ReviveSec, g_cfg.shareHeals, g_cfg.p2Look, g_cfg.p2BookPage, g_cfg.p2Marker, g_cfg.p2MarkerSize, g_cfg.p2Voice[0] != 0);
+    Log("E-Dustries: split_auto=%d p2_menu_hide=%d effect_guard=%d low_hp_beep=%d p2_gauge_x=%d heal_probe=%d p2_sync=%d p2_revive=%d/%ds share_heals=%d p2_look=%d p2_book_page=%d p2_marker=%d/%d p2_voice=%d both_forms=%d",
+        g_cfg.splitAuto, g_cfg.p2MenuHide, g_cfg.effectGuard, g_cfg.lowHpBeep, g_cfg.p2GaugeX, g_cfg.healProbe, g_cfg.p2Sync, g_cfg.p2Revive, g_cfg.p2ReviveSec, g_cfg.shareHeals, g_cfg.p2Look, g_cfg.p2BookPage, g_cfg.p2Marker, g_cfg.p2MarkerSize, g_cfg.p2Voice[0] != 0, g_cfg.bothForms);
     return true;
 }
 
@@ -66,6 +68,7 @@ extern "C" __declspec(dllexport) void CoreShutdown() {
     hud::Shutdown();
     marker::Shutdown();
     voice::Shutdown();
+    forms::Shutdown();
     MH_DisableHook(MH_ALL_HOOKS);
     debugtools::Shutdown();
     split::ShutdownAfterHooks();

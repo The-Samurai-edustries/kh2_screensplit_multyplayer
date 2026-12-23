@@ -143,6 +143,7 @@ void LoadConfig() {
         char* slash = strrchr(path, '\\');
         if (!slash || _snprintf_s(g_cfg.p2Voice, _TRUNCATE, "%.*s\\%s", (int)(slash - path), path, voiceDir) < 0) g_cfg.p2Voice[0] = 0;
     }
+    g_cfg.bothForms = GetPrivateProfileIntA("coop", "both_forms", 0, path);
     g_cfg.healProbe = GetPrivateProfileIntA("coop", "heal_probe", 0, path);
 }
 

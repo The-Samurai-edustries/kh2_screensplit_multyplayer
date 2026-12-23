@@ -58,6 +58,7 @@ struct Config {
     bool p2Marker    = true;    // E-Dustries: a reticle on the screen edge points at player 2 while out of view (shared screen)
     int  p2MarkerSize = 60;     // E-Dustries: its size in percent (the game's own reticles are drawn at 50)
     char p2Voice[MAX_PATH] = {};   // E-Dustries: folder with player 2's battle voice files (absolute; empty = Sora's voice)
+    int  bothForms   = 0;       // E-Dustries: both players in Drive forms at once: 0 off, 1 only measure file memory, 2 measure and load a trial set, 3 on (see forms.cpp)
     int  healProbe   = 0;       // E-Dustries: diagnostics. 1 = watch P1's HP writes + StatusSlotFor callers, 2 = watch P2's HP writes + death actions
 };
 extern Config g_cfg;

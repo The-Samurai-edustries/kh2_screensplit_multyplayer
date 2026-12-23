@@ -271,6 +271,7 @@ static void SetSoraRoom(bool outfit) {
     if (!now) return;   // the game has not set it yet
     if (now != ps.soraRoomSet) ps.soraRoom = now;   // the game's own value
     uint32_t want = ps.soraRoom + (outfit ? kOutfitRoom : 0);
+    want += forms::ZoneRoom(outfit ? kOutfitRoom : 0, g_coopMode);
     ps.soraRoomSet = want;
     if (want == now) return;
     Global<uint32_t>(kSoraRoom) = want;
@@ -289,7 +290,8 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     }
     bool outer = g_inObjPreload;
     g_inObjPreload = true;
-    o_ObjPreload(id, priority, x);
+    bool ownRoom = (id & 0xfffffff) == 0x237 && g_coopMode && !kh2::IsLiveSora(kh2::Player()) && forms::ZoneForm();
+    if (!ownRoom) o_ObjPreload(id, priority, x);
     g_inObjPreload = outer;
     // E-Dustries: a zone load with player 2 in a Drive form also needs the base outfit, for the revert (same call as
     // the party slot's own branch: ObjLoad 0x1403e0660(id, priority, 5, -1)).
@@ -300,6 +302,7 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
             Log("p2_look: P2 en forma %d, aspecto base %x pedido para revertir", Persist().p2Form, lookId);
         }
     }
+    if ((id & 0xfffffff) == 0x237 && g_coopMode && !kh2::IsLiveSora(kh2::Player())) forms::ZoneRequested();
 }
 
 // Status slot pool: 80 x 0x278 at 0x142a17290. Slot fields: +0x250 handle of the character's save data,
@@ -310,6 +313,13 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
 // and binds the new form Sora to the slot found here.
 
 static bool g_inP2FormCtor = false;   // constructing player 2's form Sora (Drive / Revert)
+bool P2Scope() { return g_inP2FormCtor || g_inP2Ctor || InP2Update(); }
+bool IsP2Object(uintptr_t o) { return g_inP2Ctor || (o && o == g_p2Sora && o != kh2::Player()); }
+uint32_t P2FormId(int form) {
+    uint32_t id = GameFn<uint32_t (*)(int)>(0x140405190)(form) & 0xFFFF, look = P2LookId(id);
+    auto entry = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0);
+    return look != id && entry(look) ? look : entry(id) ? id : 0;
+}
 static uint32_t* g_formP1;            // player 1's status slot while that runs (the constructor sets g_Player to itself early)
 
 static uint32_t* StatusSlotForImpl(int charId);
@@ -448,7 +458,12 @@ static void h_FormLoad(int form) {
     uintptr_t ctx = Global<uintptr_t>(kFormContext);
     if (ctx && g_p2Sora && Field<uintptr_t>(ctx, 0) == g_p2Sora && form > 0 && form < 7) {
         uint32_t soraId = Field<uint32_t>(ctx, 0xc), lookId = P2LookId(soraId);
-        if (lookId != soraId && GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(lookId)) {
+        if (lookId != soraId && !GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(lookId)) lookId = soraId;
+        if (forms::LoadForm(lookId)) {   // both_forms: into player 2's own room
+            Field<uint32_t>(ctx, 0xc) = lookId;
+            return;
+        }
+        if (lookId != soraId) {
             Field<uint32_t>(ctx, 0xc) = lookId;
             GameFn<void (*)(uint32_t, uint32_t, int, int)>(0x1403e0660)(lookId, 5000, 4, 7);
             Log("p2_look: forma %d con el modelo %x (en vez de %x)", form, lookId, soraId);
@@ -466,6 +481,7 @@ static void h_FormLoad(int form) {
 using ResAcquireFn = uintptr_t (*)(const char* name, int priority);
 static ResAcquireFn o_ResAcquire;
 static uintptr_t h_ResAcquire(const char* name, int priority) {
+    uintptr_t address;
     if (g_inP2FormCtor && priority == 2301 && name) {
         auto find = GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0);
         if (!find(name, priority)) {
@@ -474,6 +490,7 @@ static uintptr_t h_ResAcquire(const char* name, int priority) {
             if (e) priority = -1;
         }
     }
+    if (forms::Acquire(name, priority, P2Scope(), address)) return address;
     return o_ResAcquire(name, priority);
 }
 
@@ -616,6 +633,7 @@ static void* P2FormCtor(void* self, void* objentry, int form, uint64_t p4, void*
     Field<uintptr_t>(p2, 0x9f0) = g_p2SpawnEntry;
     g_p2Sora = p2;
     cmdmenu::BindP2(p2);
+    forms::FormBuilt(p2, form);
     Log("Sora P2 en forma %d: %llx", form, Rel(p2));
     return r;
 }
@@ -1074,7 +1092,7 @@ static GameOverTickFn o_GameOverTick;
 static bool h_GameOverTick(uintptr_t state) {
     static int waited;
     uintptr_t p2 = P2Sora();
-    if (Field<int32_t>(state, 0x10) != 4 || !(Global<uint32_t>(0x142a10508) & 1) || !p2) {
+    if (Field<int32_t>(state, 0x10) != 4 || !(Global<uint32_t>(0x142a10508) & 1) || !p2 || forms::OwnForm(p2)) {
         waited = 0;
     } else if (++waited % 180 == 0 && waited <= 900 && !Global<uintptr_t>(kFormContext) && Persist().p2Form &&
                GameFn<bool (*)(uintptr_t)>(0x1403aa4f0)(p2) && !(Field<uint32_t>(p2, 0x9b8) & 4) &&

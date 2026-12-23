@@ -230,6 +230,7 @@ static uintptr_t h_EntryAlloc(uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d
 #endif
 
 static bool P2Code() { return g_context || party::InP2Update(); }
+bool InP2Code() { return P2Code(); }
 
 static uintptr_t h_PartyMember(int i) {
 #ifdef KH2COOP_DEBUG

@@ -43,7 +43,24 @@ void Frame();
 uintptr_t P2Sora();                 // live second YS::SORA, or 0
 bool InP2Update();          // inside the second Sora's object update
 uintptr_t Updating();       // object whose update is running (diagnostics)
+bool P2Scope();             // building or updating player 2's Sora
+bool IsP2Object(uintptr_t o);     // player 2's Sora, also while it is being built
+uint32_t P2FormId(int form);      // object id of player 2's Sora in a form (with its outfit)
 void Shutdown();            // core unload: player 2 leaves (waits for the game thread)
+}
+
+// ---------------------------------------------------------------- both players in Drive forms (forms.cpp)
+namespace forms {
+bool Install();
+void Frame();
+void Shutdown();
+uint32_t ZoneRoom(uint32_t outfitRoom, bool coop);   // bytes to add to Sora's room for the zone being loaded
+bool ZoneForm();                                     // zone load, player 2 in a form: true = loaded into its own room
+void ZoneRequested();                                // Sora's files of that zone have been asked for
+bool LoadForm(uint32_t objId);                       // form change task: true = loaded into player 2's own room
+void FormBuilt(uintptr_t p2, int form);
+bool OwnForm(uintptr_t p2);                          // in a form that doesn't hold the game's form lock
+bool Acquire(const char* name, int priority, bool p2, uintptr_t& address);   // true = handled
 }
 
 // ---------------------------------------------------------------- Goofy driven by player 2 (friend.cpp)
@@ -88,6 +105,7 @@ void Enter();                    // P2's HUD context on (nests)
 void Leave();
 void SetInP1Update(bool on);
 bool OwnsHudObject(uintptr_t o);
+bool InP2Code();                 // player 2's update or menu code is running
 int PoolOf(uintptr_t o);   // diagnostics
 }
 
