@@ -23,7 +23,7 @@ using namespace kc;
 namespace party {
 
 static bool g_coopMode = false;          // Goofy's party slot resolves to Sora
-static const int kGoofySlot = 1;          // party slot 1 = Goofy, 2 = Donald
+static const int kGoofySlot = 1;          // player 2's party slot on a zone load. The save sets the order: Goofy or Donald
 static bool g_pendingP2 = false;
 static bool g_inP2Ctor = false;
 static uintptr_t g_p2Sora = 0;
@@ -822,19 +822,19 @@ static void MoveReferences(uintptr_t from, uintptr_t to) {
 // with the party slot's pseudo id (0x237 = slot 1, resolved by PartySlotObjId).
 static const uint32_t kPartySlot1Id = 0x237;
 
-static uintptr_t SpawnPartySlotAt(const float* where, float yaw) {
+static uintptr_t SpawnPartySlotAt(const float* where, float yaw, uint32_t slotId) {
     float pos[4] = {where[0], where[1], where[2], 0};
-    return GameFn<uintptr_t (*)(uint32_t, float*, float)>(0x1403df930)(kPartySlot1Id, pos, yaw);
+    return GameFn<uintptr_t (*)(uint32_t, float*, float)>(0x1403df930)(slotId, pos, yaw);
 }
 
 // The replacement always comes through Goofy's party slot (pseudo id 0x237), which resolves to the second Sora
 // or to the slot's member: some areas list the member under its own id, and respawning that entry would just
 // bring the member back. The area's entry is used when it is the slot's (it keeps the object tied to it).
-static uintptr_t SpawnLike(uintptr_t old) {
+static uintptr_t SpawnLike(uintptr_t old, uint32_t slotId = kPartySlot1Id) {
     uintptr_t group = Field<uintptr_t>(old, 0x9e8);
     void* entry = Field<void*>(old, 0x9f0);
-    if (!group || !entry || (*static_cast<uint32_t*>(entry) & 0xfffffff) != kPartySlot1Id)
-        return SpawnPartySlotAt(kh2::Pos(old), Field<float>(old, kh2::obj::Yaw));
+    if (!group || !entry || (*static_cast<uint32_t*>(entry) & 0xfffffff) != slotId)
+        return SpawnPartySlotAt(kh2::Pos(old), Field<float>(old, kh2::obj::Yaw), slotId);
     float pos[4] = {kh2::Pos(old)[0], kh2::Pos(old)[1], kh2::Pos(old)[2], 0};   // where the old one stands
     return GameFn<uintptr_t (*)(void*, uintptr_t, float*)>(0x1403fe650)(entry, group, pos);
 }
@@ -853,13 +853,13 @@ static void GoofyToSora(uintptr_t goofy) {
     Log("Goofy -> Sora P2 (%llx)", Rel(sora));
 }
 
-// Second Sora -> Goofy (its destroy goes through h_SoraDestroy). If player 1 is in a form that takes the
-// member of Goofy's slot (IsAbsorbedByForm 0x140400410(form, charId)), that member is not spawned now (the game
+// Second Sora -> the member it stands in for (its destroy goes through h_SoraDestroy). If player 1 is in a form that takes the
+// member of that slot (IsAbsorbedByForm 0x140400410(form, charId)), that member is not spawned now (the game
 // refuses to): it is added to the form's absorbed list (0x142ae9788 / count 0x142ae9790, as AbsorbOne
 // 0x140400990 does with 0x1403e31c0(charId)) and comes back when player 1 reverts (RestoreParty 0x140400440).
-// Character id of the area's member for Goofy's slot, or 0 if the area has none.
-static int SlotMemberCharId() {
-    uint32_t id = o_PartySlotObjId(kGoofySlot);
+// Character id of the area's member for a party slot, or 0 if the area has none.
+static int SlotMemberCharId(int slot) {
+    uint32_t id = o_PartySlotObjId(slot);
     uintptr_t objentry = id ? GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(id) : 0;
     return objentry ? Field<uint16_t>(objentry, 0x4c) : 0;
 }
@@ -873,8 +873,8 @@ static bool Player1FormTakes(int charId) {
 // here, every frame, and "asked for" counted as loaded: nothing reads a file until the next packing pass, so a member whose
 // files had gone would have been built on a null model. Nothing is loaded in the middle of a zone any more: without its
 // files the member stays away until the next zone.
-static bool SlotMemberInMemory() {
-    uint32_t id = o_PartySlotObjId(kGoofySlot);
+static bool SlotMemberInMemory(int slot) {
+    uint32_t id = o_PartySlotObjId(slot);
     uintptr_t objentry = id ? GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(id) : 0;
     if (!objentry) return false;
     char name[96] = {};
@@ -882,8 +882,31 @@ static bool SlotMemberInMemory() {
     return model && ResInMemory(model);
 }
 
-static bool AbsorbedByPlayer1Form() {
-    int charId = SlotMemberCharId();
+// E-Dustries: the party slot whose member is missing, 0 if none is. Not always slot 1: a zone load puts player 2 in slot 1's
+// place, but a join in the middle of an area takes Goofy's, and in a save with Donald in slot 1 he is in slot 2. Leaving then
+// brought back slot 1's member, who was still there: two Donalds and no Goofy (edustries.37, 2026-12-23 15:52).
+static bool MemberIsHere(int charId) {
+    int n = 0;
+    for (uintptr_t o = Global<uintptr_t>(kh2::ObjectListHead); o && n < 4096; o = kh2::HandleToPtr(Field<uint32_t>(o, 0xa90)), n++)
+        if (kh2::HandleToPtr(Field<uint32_t>(o, 0)) == VA(kh2::FriendType) && !OnItsWayOut(o) &&
+            GameFn<uint16_t (*)(uintptr_t)>(0x1403b5b20)(o) == charId) return true;
+    uint32_t member = GameFn<uint32_t (*)(int)>(0x1403e31c0)(charId);
+    int waiting = Global<int32_t>(0x142ae9790);   // taken by player 1's form: comes back with the revert
+    for (int i = 0; i < waiting && i < 2; i++)
+        if (Global<uint32_t>(0x142ae9788 + i * 4) == member) return true;
+    return false;
+}
+
+static int MissingSlot() {
+    for (int slot = 1; slot <= 2; slot++) {
+        int charId = SlotMemberCharId(slot);
+        if (charId && !MemberIsHere(charId)) return slot;
+    }
+    return 0;
+}
+
+static bool AbsorbedByPlayer1Form(int slot) {
+    int charId = SlotMemberCharId(slot);
     if (!Player1FormTakes(charId)) return false;
     int& count = Global<int32_t>(0x142ae9790);
     if (count < 2) {
@@ -899,12 +922,16 @@ static void SoraToGoofy(uintptr_t sora) {
     DestroyObject(sora);   // player 2's destroy path (h_SoraDestroy)
     g_p2Sora = 0;
     Persist().p2Form = 0;  // player 2 comes back in base form
-    if (AbsorbedByPlayer1Form()) return;
-    if (!SlotMemberInMemory()) { Log("Sora P2 se va; su companero vuelve en la proxima zona"); return; }
-    uintptr_t goofy = SpawnLike(sora);
-    if (!goofy) { Log("cambio Sora P2 -> Goofy: fallo al crear"); return; }
-    MoveReferences(sora, goofy);
-    Log("Sora P2 -> Goofy (%llx)", Rel(goofy));
+    int slot = MissingSlot();
+    if (!slot) { Log("Sora P2 se va; no falta nadie del grupo"); return; }
+    if (AbsorbedByPlayer1Form(slot)) return;
+    if (!SlotMemberInMemory(slot)) { Log("Sora P2 se va; su companero vuelve en la proxima zona"); return; }
+    int charId = SlotMemberCharId(slot);
+    const char* name = charId == 2 ? "Donald" : charId == 3 ? "Goofy" : "companero";
+    uintptr_t member = SpawnLike(sora, kPartySlot1Id + slot - 1);
+    if (!member) { Log("cambio Sora P2 -> %s: fallo al crear", name); return; }
+    MoveReferences(sora, member);
+    Log("Sora P2 -> %s (%llx, hueco %d)", name, Rel(member), slot);
 }
 
 static volatile bool g_shuttingDown = false;
