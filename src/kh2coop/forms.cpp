@@ -299,14 +299,7 @@ static uint32_t Grant(uint32_t outfitRoom) {
 uint32_t ZoneRoom(uint32_t outfitRoom, bool coop) {
     g_granted = 0;
     if (g_cfg.bothForms < 2 || !coop) return 0;
-    g_granted = Grant(outfitRoom);
-    int form = Persist().p2Form;
-    if (form < 1 || form > 6 || OwnRoom()) return g_granted;
-    // Player 2 comes in already in a form and its files go to Sora's room with everything else (the game only keeps
-    // player 1's apart). They need the space anyway; without it in the room a Keyblade swap moves what comes after it.
-    uint32_t id = party::P2FormId(form), extra = id ? (SetSize(id) + 0x7fff) & ~0x7fffu : 0;
-    if (extra) Log("formas: P2 entra en forma %d, +%u KB en el sitio de Sora", form, extra >> 10);
-    return g_granted + extra;
+    return g_granted = Grant(outfitRoom);
 }
 
 // Zone load with player 2 in a form: true = its files go to its own room (the base outfit is asked for separately).

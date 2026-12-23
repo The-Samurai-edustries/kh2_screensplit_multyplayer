@@ -278,6 +278,26 @@ static void SetSoraRoom(bool outfit) {
     Log("sitio para los archivos de Sora: %u KB -> %u KB", now >> 10, want >> 10);
 }
 
+// Bytes asked for in that room so far (file entries: +0x48 priority, +0x50 size, next handle at +0x70).
+static uint32_t SoraRoomUse() {
+    uint64_t sum = 0;
+    int n = 0;
+    for (uintptr_t e = Global<uintptr_t>(0x1429f33c8); e && n < 4000; e = kh2::HandleToPtr(Field<uint32_t>(e, 0x70)), n++)
+        if (Field<int32_t>(e, 0x48) >= 2300 && Field<int32_t>(e, 0x48) < 2400) sum += (Field<uint64_t>(e, 0x50) + 0x7f) & ~0x7full;
+    return (uint32_t)sum;
+}
+
+// A zone load with player 2 already in a Drive form: that form's files go into the same room (only player 1's have a place
+// of their own) and it overflows, so a Keyblade swap in that zone would move files in use again. The room gets what they
+// take, plus some for a larger Keyblade.
+static void GrowSoraRoom(uint32_t bytes) {
+    if (!bytes || !Global<uint32_t>(kSoraRoom)) return;
+    bytes = (bytes + 0x40000 + 0x7fff) & ~0x7fffu;
+    Global<uint32_t>(kSoraRoom) += bytes;
+    Persist().soraRoomSet = Global<uint32_t>(kSoraRoom);
+    Log("P2 entra en forma %d: sitio para los archivos de Sora +%u KB", Persist().p2Form, bytes >> 10);
+}
+
 static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     if ((id & 0xfffffff) == 0x237 && !kh2::IsLiveSora(kh2::Player())) {
         uint32_t baseId = GameFn<uint32_t (*)(int)>(0x140405190)(0) & 0xFFFF;
@@ -291,7 +311,10 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     bool outer = g_inObjPreload;
     g_inObjPreload = true;
     bool ownRoom = (id & 0xfffffff) == 0x237 && g_coopMode && !kh2::IsLiveSora(kh2::Player()) && forms::ZoneForm();
+    bool zoneForm = !ownRoom && (id & 0xfffffff) == 0x237 && g_coopMode && Persist().p2Form && !kh2::IsLiveSora(kh2::Player());
+    uint32_t use = zoneForm ? SoraRoomUse() : 0;
     if (!ownRoom) o_ObjPreload(id, priority, x);
+    if (zoneForm) GrowSoraRoom(SoraRoomUse() - use);
     g_inObjPreload = outer;
     // E-Dustries: a zone load with player 2 in a Drive form also needs the base outfit, for the revert (same call as
     // the party slot's own branch: ObjLoad 0x1403e0660(id, priority, 5, -1)).
