@@ -170,7 +170,7 @@ static void h_Register(uintptr_t obj, int prio, int group) {
                 (unsigned long long)Global<uintptr_t>(0x140abc4f0));
     }
     if (g_context && IsMenuGroup(group)) group += kGroupOffset;
-    o_Register(obj, prio, group);
+    o_Register(obj, marker::DrawPriority(prio), group);
 }
 
 // Inside P2's context the menu's groups are P2's. Outside, a show/hide of the menu groups that does not come

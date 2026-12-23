@@ -67,6 +67,7 @@ namespace marker {
 bool Install();
 void Frame();
 void Forget();     // the battle HUD goes away and takes the marker with it
+int DrawPriority(int prio);   // HUD registration: raises the marker above the gauges, leaves everything else alone
 void Shutdown();
 }
 

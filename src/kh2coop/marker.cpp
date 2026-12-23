@@ -1,9 +1,9 @@
 // E-Dustries: off-screen marker for player 2. While both players share one screen the camera follows player 1, so
-// player 2 can walk out of view. A white reticle then slides along the screen edge towards player 2's Sora.
+// player 2 can walk out of view. A blue reticle then slides along the screen edge towards player 2's Sora.
 //
 // It is one of the game's own reticles (dk::LockOn, 0x848 bytes, four sprites: ring +0, second mark +0x218, extras
 // +0x430 / +0x650), taken from the game's pool (*0x140abe8a0: 34 objects, free count at +0x11a18). Type 0x19 is
-// the white bracket pair; the player's own lock-on uses 1 / 5 / 0x17 / 0x1b (coloured rings).
+// the bracket pair (blue in game); the player's own lock-on uses 1 / 5 / 0x17 / 0x1b (coloured rings).
 //
 // The game keeps a world position per sprite (+0x1f8) and projects it every update (0x14016b350) with the HUD
 // manager's world -> GS matrix (+0x30). For the marker that step is replaced: player 2 is projected with the same
@@ -42,6 +42,11 @@ static float g_x, g_y;
 static uint32_t& Flags(uintptr_t o) { return Field<uint32_t>(o, 0x10); }
 
 void Forget() { g_obj = 0; g_shown = false; }
+
+// HUD objects draw in the order of their task priority: lock-ons 0xfa0, command menu 0x14b7, gauges 0x1b58..0x1b62,
+// screen-wide things 0x2328 and up. The marker registers just above the gauges, or they cover it.
+static bool g_making;
+int DrawPriority(int prio) { return g_making ? 0x1b80 : prio; }
 
 static bool HudVisible() {
     uintptr_t gauge = Global<uintptr_t>(kPlayerGauge);
@@ -115,7 +120,9 @@ void Frame() {
     if (Field<int32_t>(pool, kPoolFree) < 8) return;   // leave plenty for the game (it does not check)
     uintptr_t mgr = Global<uintptr_t>(kHudManager);
     if (!mgr || !InHud(mgr, Global<uintptr_t>(kPlayerGauge))) return;   // the battle HUD's manager is current
+    g_making = true;
     g_obj = GameFn<uintptr_t (*)(int)>(0x14017c570)(kType);
+    g_making = false;
     g_pool = pool;
     g_mgr = mgr;
     Hide();

@@ -55,7 +55,7 @@ struct Config {
     bool shareHeals  = true;    // E-Dustries: an HP gain of one Sora (Cure, ...) also heals the other
     int  p2Look      = 0;       // E-Dustries: player 2's outfit in normal worlds. 0 normal, 1 Halloween Town, 2 Christmas Town, 3 Space Paranoids, 4 Timeless River
     int  p2BookPage  = 0;       // E-Dustries: Zexion's book when it catches player 2: 0 = Sora in player 2's own form, 65..73 = always this page, 74+ = first of 7 extra pages a mod added, one per form (base, Valor, Wisdom, Limit, Master, Final, Anti)
-    bool p2Marker    = true;    // E-Dustries: a white reticle on the screen edge points at player 2 while out of view (shared screen)
+    bool p2Marker    = true;    // E-Dustries: a reticle on the screen edge points at player 2 while out of view (shared screen)
     int  p2MarkerSize = 60;     // E-Dustries: its size in percent (the game's own reticles are drawn at 50)
     int  healProbe   = 0;       // E-Dustries: diagnostics. 1 = watch P1's HP writes + StatusSlotFor callers, 2 = watch P2's HP writes + death actions
 };
