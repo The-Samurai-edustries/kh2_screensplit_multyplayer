@@ -32,6 +32,20 @@ uintptr_t P2Sora() {
     return (kh2::IsLiveSora(g_p2Sora) && g_p2Sora != kh2::Player()) ? g_p2Sora : 0;
 }
 
+// E-Dustries: player 1's Sora. When player 1 falls and King Mickey steps in, the game makes Mickey the player (g_Player)
+// and keeps the fallen Sora in g_Sora: alive, standing idle, out of the player's place.
+static uintptr_t P1Sora() {
+    uintptr_t p = kh2::Player();
+    if (kh2::IsLiveSora(p) && p != g_p2Sora) return p;
+    uintptr_t s = Global<uintptr_t>(kh2::SoraPtr);
+    return s != g_p2Sora && kh2::IsLiveSora(s) ? s : 0;
+}
+static uint32_t* P1Status() {
+    uintptr_t p1 = P1Sora();
+    if (!p1) p1 = kh2::Player();
+    return p1 ? Field<uint32_t*>(p1, kh2::obj::Status) : nullptr;
+}
+
 // ---------------------------------------------------------------- current form, per player
 // The current Drive form is one save byte (0x1409acdd4): FormChangeRequest 0x14040ce60 compares against it
 // and sets it, and a zone load builds the player in it (SoraObjId(form)). It is player 1's; player 2's is kept
@@ -113,6 +127,15 @@ static bool ResLoaded(const char* name) {
     return e && Field<uint8_t>(e, 1) == 3 && Field<uintptr_t>(e, 0x58) != 0;
 }
 
+// Loaded, also right after the game asked for it again (0x14039e000 puts a loaded file's state back to 0 until the next
+// packing pass): a loaded file's current address (+0x58) is the one it was read to (+0x60).
+static bool ResInMemory(const char* name) {
+    uintptr_t e = GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0)(name, -1);
+    if (!e || !Field<uintptr_t>(e, 0x58)) return false;
+    uint8_t state = Field<uint8_t>(e, 1);
+    return state == 3 || (state == 0 && Field<uintptr_t>(e, 0x58) == Field<uintptr_t>(e, 0x60));
+}
+
 static bool ObjModelResident(uint32_t id) {
     uintptr_t objentry = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(id);
     if (!objentry) return false;
@@ -183,16 +206,25 @@ static void BindP2SaveData(uint32_t* slot, int charId) {
     // weapon, +4/+5 HP cur/max, +6/+7 MP cur/max, +8..+0xb AP/Str/Mag/Def boosts, +0xf level, +0x14 armor,
     // +0x24 accessories, +0x34 items, +0x54 abilities) was copied once, at player 2's first join, so player 2
     // drifted behind player 1's levels, gear and abilities. Every new slot for player 2 (join, zone load) now
-    // takes player 1's record again, keeping only player 2's current HP and MP (capped at the new maximums).
+    // takes player 1's record again, keeping only player 2's current HP and MP (capped at the new maximums) and MP Charge
+    // (+0xc what is left of it, +0xd its length, 0 = not recharging; the slot's write-back 0x1403c2120 stores them with HP
+    // and MP). Without it, player 2 changing area while recharging got player 1's "not recharging" and stayed at 0 MP
+    // (edustries.32, 04:06 to 04:24; dump of 2026-12-23 03:21: 0 of 100 MP, not recharging), or, the other way round, had MP
+    // and could not cast.
     if (g_cfg.p2Sync && charId == 1) {
         auto* rec = static_cast<uint8_t*>(GameFn<void* (*)(void*, int)>(0x1403a14e0)(reinterpret_cast<void*>(VA(kSaveRoot)), charId));
         if (rec && rec != ps.p2Record) {
             uint8_t hp = ps.p2Record[4], mp = ps.p2Record[6], oldLevel = ps.p2Record[0xf];
+            uint8_t chargeLeft = ps.p2Record[0xc], charge = ps.p2Record[0xd];
             memcpy(ps.p2Record, rec, 0x114);
             ps.p2Record[4] = hp < rec[5] ? hp : rec[5];
             ps.p2Record[6] = mp < rec[7] ? mp : rec[7];
-            Log("Sora P2 sincronizado con P1: nivel %u -> %u, HP %u/%u, PM %u/%u, arma %04x", oldLevel, rec[0xf],
-                ps.p2Record[4], rec[5], ps.p2Record[6], rec[7], *reinterpret_cast<uint16_t*>(rec));
+            ps.p2Record[0xc] = chargeLeft;
+            ps.p2Record[0xd] = charge;
+            if (!ps.p2Record[6] && !charge) ps.p2Record[6] = rec[7];   // 0 MP always recharges: never leave it stuck
+            ps.p2Root[0x103a] = Global<uint8_t>(kSaveRoot + 0x103a);       // Drive gauge maximum
+            Log("Sora P2 sincronizado con P1: nivel %u -> %u, HP %u/%u, PM %u/%u (recarga %u/%u), arma %04x", oldLevel, rec[0xf],
+                ps.p2Record[4], rec[5], ps.p2Record[6], rec[7], chargeLeft, charge, *reinterpret_cast<uint16_t*>(rec));
         }
     }
     // Knocked out when its last slot was written back: like the party members, player 2 is back on its feet in
@@ -278,7 +310,7 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
 // and binds the new form Sora to the slot found here.
 
 static bool g_inP2FormCtor = false;   // constructing player 2's form Sora (Drive / Revert)
-static uintptr_t g_formP1;            // player 1 while that runs (the constructor sets g_Player to itself early)
+static uint32_t* g_formP1;            // player 1's status slot while that runs (the constructor sets g_Player to itself early)
 
 static uint32_t* StatusSlotForImpl(int charId);
 static uint32_t* h_StatusSlotFor(int charId) {
@@ -351,6 +383,7 @@ static bool g_itemForP2 = false;
 static uintptr_t g_downP2;
 static ULONGLONG g_downAt;
 static bool g_reviveReq;
+static uintptr_t g_safeP2;   // player 2's Sora that has just got up (see kSafeMs)
 using ItemHealOneFn = uint64_t (*)(uintptr_t item, int charId, int a, int b);
 static ItemHealOneFn o_ItemHealOne;
 static uint64_t h_ItemHealOne(uintptr_t item, int charId, int a, int b) {
@@ -375,17 +408,15 @@ static uint64_t h_ItemHealOne(uintptr_t item, int charId, int a, int b) {
 
 static uint32_t* StatusSlotForImpl(int charId) {
     if (g_itemForP2 && charId == 1) {   // E-Dustries: player 2's item heals player 2
-        uintptr_t p1 = kh2::Player();
-        return LookupHiding(p1 ? Field<uint32_t*>(p1, kh2::obj::Status) : nullptr, charId);
+        return LookupHiding(P1Status(), charId);
     }
     if (g_inP2FormCtor)   // the new form Sora takes player 2's slot (its drive / form gauges live there)
-        return LookupHiding(g_formP1 ? Field<uint32_t*>(g_formP1, kh2::obj::Status) : nullptr, charId);
+        return LookupHiding(g_formP1, charId);
     if (!g_inP2Ctor) {
         uintptr_t p2 = (kh2::IsLiveSora(g_p2Sora) && g_p2Sora != kh2::Player()) ? g_p2Sora : 0;
         if (!p2) return o_StatusSlotFor(charId);
         if (InP2Update()) {
-            uintptr_t p1 = kh2::Player();
-            return LookupHiding(p1 ? Field<uint32_t*>(p1, kh2::obj::Status) : nullptr, charId);
+            return LookupHiding(P1Status(), charId);
         }
         return LookupHiding(Field<uint32_t*>(p2, kh2::obj::Status), charId);
     }
@@ -407,7 +438,8 @@ static const uintptr_t kFormCtorReturn = 0x14040d2b1;
 static const uintptr_t kFormContext = 0x142ae9fa8;
 
 // E-Dustries: player 2's outfit in a Drive form. The form change task (0x14040d000) waits for pending loads, drops the
-// old form files (priority 5000, the end of the packed list, so nothing alive moves), loads the new form here and then
+// old form files (priority 5000; nothing alive uses them, because the game's own lock, bit 0 of 0x142a10508, allows one
+// form or summon at a time, whoever's it is), loads the new form here and then
 // builds the Sora from the object entry in its context (+0xc). Loading the outfit's form and putting its id in the
 // context is all it takes: ObjLoad 0x1403e0660 also brings the entry's animations and both Keyblades.
 using FormLoadFn = void (*)(int form);
@@ -469,7 +501,16 @@ static void h_WeaponLoad(int kind, int hand, uint32_t objId, int priority, int x
         if (g_swap.id[h] && g_swap.id[h] != (objId & 0xFFFF)) o_WeaponLoad(g_swap.kind, h, g_swap.id[h], priority, x);
 }
 
+// The swap waits for files over several frames with the old Keyblade's files gone: nobody joins or leaves meanwhile.
+static int g_swapDepth;
+static void WeaponSwapImpl(void* wait, int charId, int hand, int item);
 static void h_WeaponSwap(void* wait, int charId, int hand, int item) {
+    g_swapDepth++;
+    WeaponSwapImpl(wait, charId, hand, item);
+    if (g_swapDepth > 0) g_swapDepth--;
+}
+
+static void WeaponSwapImpl(void* wait, int charId, int hand, int item) {
     uintptr_t p1 = kh2::Player(), p2 = P2Sora();
     uintptr_t entry = p2 ? kh2::HandleToPtr(Field<uint32_t>(p2, 8)) : 0;
     if (charId != 1 || hand < 0 || hand > 1 || !entry || !kh2::IsLiveSora(p1) || g_swap.active) {
@@ -554,7 +595,7 @@ static void h_TrapTexAnim(uintptr_t args) {
 static void* P2FormCtor(void* self, void* objentry, int form, uint64_t p4, void* pos, uint32_t yaw) {
     P2FormScope formScope;
     uintptr_t player = kh2::Player(), sora = Global<uintptr_t>(kh2::SoraPtr);
-    g_formP1 = player;
+    g_formP1 = P1Status();
     g_inP2FormCtor = true;
     // E-Dustries: reverting to the base form puts player 2's outfit back on, if its model is still resident
     // (a form change frees unreferenced models; otherwise player 2 reverts in the normal look until the next zone).
@@ -587,7 +628,8 @@ static void* h_SoraCtor(void* self, void* objentry, int form, uint64_t p4, void*
     uintptr_t player = kh2::Player();
     uintptr_t sora = Global<uintptr_t>(kh2::SoraPtr);
     // P2 only if a different, live Sora already exists (the real P1 is built first on area load)
-    if (!g_pendingP2 || !kh2::IsLiveSora(sora) || sora == (uintptr_t)self)
+    // A form change always rebuilds the Sora it replaces, never a joining player 2 (E-Dustries).
+    if (!g_pendingP2 || !kh2::IsLiveSora(sora) || sora == (uintptr_t)self || (uintptr_t)_ReturnAddress() == VA(kFormCtorReturn))
         return o_SoraCtor(self, objentry, form, p4, pos, yaw);
     g_pendingP2 = false;
     g_inP2Ctor = true;
@@ -598,6 +640,9 @@ static void* h_SoraCtor(void* self, void* objentry, int form, uint64_t p4, void*
     }
     g_inP2Ctor = false;
     g_p2Sora = (uintptr_t)self;
+    g_downP2 = 0;   // a new Sora can get the address of one that was down (E-Dustries)
+    g_safeP2 = 0;
+    g_reviveReq = false;
     g_repairP1 = sora;
     g_repairFrames = 120;   // some globals are bound right after construction
     RepairP1Pointers(sora, (uintptr_t)self);
@@ -777,21 +822,18 @@ static bool Player1FormTakes(int charId) {
     return charId && GameFn<bool (*)(int, int)>(0x140400410)(Global<uint8_t>(kCurrentForm), charId);
 }
 
-// Bringing the slot's member back needs its model resident; a Drive form change frees unreferenced models
-// (and the member's was unreferenced while player 2 stood in its slot). The member is preloaded the way a zone
-// preloads its spawn list (ObjPreload 0x1403e0460(0x237, -1, 0x1e)) and only spawned once its model is in the
-// resource list (ResFind 0x14039e1e0(name, -1); name from ObjModelName 0x1403e0b50).
-static bool SlotMemberModelReady() {
+// Bringing the slot's member back needs its files. Every zone load brings them (h_ObjPreload loads the member next to
+// player 2) and they stay, unused, in the party's own room (in every dump so far). E-Dustries: they used to be asked for
+// here, every frame, and "asked for" counted as loaded: nothing reads a file until the next packing pass, so a member whose
+// files had gone would have been built on a null model. Nothing is loaded in the middle of a zone any more: without its
+// files the member stays away until the next zone.
+static bool SlotMemberInMemory() {
     uint32_t id = o_PartySlotObjId(kGoofySlot);
     uintptr_t objentry = id ? GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(id) : 0;
-    if (!objentry) return true;
-    bool coop = g_coopMode;
-    g_coopMode = false;   // 0x237 resolves to the member itself
-    o_ObjPreload(kPartySlot1Id, 0xffffffff, 0x1e);
-    g_coopMode = coop;
+    if (!objentry) return false;
     char name[96] = {};
     const char* model = GameFn<const char* (*)(uintptr_t, char*)>(0x1403e0b50)(objentry, name);
-    return model && GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0)(model, -1) != 0;
+    return model && ResInMemory(model);
 }
 
 static bool AbsorbedByPlayer1Form() {
@@ -812,6 +854,7 @@ static void SoraToGoofy(uintptr_t sora) {
     g_p2Sora = 0;
     Persist().p2Form = 0;  // player 2 comes back in base form
     if (AbsorbedByPlayer1Form()) return;
+    if (!SlotMemberInMemory()) { Log("Sora P2 se va; su companero vuelve en la proxima zona"); return; }
     uintptr_t goofy = SpawnLike(sora);
     if (!goofy) { Log("cambio Sora P2 -> Goofy: fallo al crear"); return; }
     MoveReferences(sora, goofy);
@@ -824,7 +867,11 @@ static volatile int g_shutdownFrame;   // E-Dustries: frame the unload started
 static void FollowJoin() {
     bool want = input::Joined() && g_cfg.secondSora && !g_shuttingDown;
     uintptr_t sora = P2Sora();
-    if (!kh2::Player()) { g_coopMode = want; return; }   // no area loaded: applies when one loads
+    if (!kh2::Player()) { g_coopMode = want; g_swapDepth = 0; return; }   // no area loaded: applies when one loads
+    // E-Dustries: no swap while player 1 is not a Sora (King Mickey has stepped in and the game has put the party away),
+    // while a form change runs (it holds the Sora it replaces) or while a Keyblade is being changed.
+    if (!g_shuttingDown && want != (sora != 0) &&
+        (!kh2::IsLiveSora(kh2::Player()) || Global<uintptr_t>(kFormContext) || g_swapDepth)) return;
     // Like the Drive-form change, a swap waits until the character is standing idle: an object destroyed in
     // the middle of an action leaves that action's pending command / references behind.
     if (!want) {
@@ -833,11 +880,6 @@ static void FollowJoin() {
             // mid-Cure crashed the game on 2026-12-20.
             bool forced = g_shuttingDown && g_frame - g_shutdownFrame > 180;
             if (!kh2::InIdleAction(sora) && !forced) return;
-            if (!Player1FormTakes(SlotMemberCharId()) && !SlotMemberModelReady() && !g_shuttingDown) {
-                static int lastLog;
-                if (g_frame - lastLog > 120) { lastLog = g_frame; Log("esperando el modelo del companero para volver"); }
-                return;
-            }
             SoraToGoofy(sora);
         } else {
             g_coopMode = false;
@@ -866,12 +908,15 @@ static void FindP2Sora() {
     // E-Dustries: not while unloading. On 2026-12-20 a core swap turned player 2 back into Goofy, this search then
     // found the Sora just destroyed (still in the object list) and turned it into Goofy again -> stack overflow.
     if (g_shuttingDown) return;
+    // E-Dustries: nor while King Mickey plays for player 1. Player 1's own Sora then waits outside g_Player, alive and idle:
+    // with player 2 away this search took it for a leftover second Sora, and FollowJoin turned it into Goofy.
+    if (!kh2::IsLiveSora(kh2::Player()) || Global<uintptr_t>(kFormContext)) return;
     if (g_frame - last < 60) return;
     last = g_frame;
     uintptr_t found[4];
     int n = kh2::FindPoolObjects(kh2::SoraType, found, 4, kh2::Player());
     for (int i = 0; i < n; i++) {
-        if (!kh2::InObjectList(found[i])) continue;
+        if (!kh2::InObjectList(found[i]) || found[i] == Global<uintptr_t>(kh2::SoraPtr)) continue;
         g_p2Sora = found[i];
         Log("Sora P2 encontrado en %llx", Rel(g_p2Sora));
         cmdmenu::Adopt(g_p2Sora);
@@ -1018,11 +1063,34 @@ static void h_SoraDeath2(uintptr_t obj) {
     o_SoraDeath2(obj);
 }
 
+// E-Dustries: player 1 falls while player 2 is in a Drive form. The game-over task (0x1403fcec0, step +0x10; it also brings
+// King Mickey) waits in step 4 until nobody is in a form (bit 0 of 0x142a10508), which can only be player 2 then, and the
+// game keeps waiting until that gauge runs out. After 3 seconds player 2 reverts, by the game's own form change request
+// (0x14040ce60(sora, 0)) and under the same conditions as when the gauge is empty (0x140404a40). The last of them, "the
+// revert command is available" (0x1403a9ea0 with command 5), is dropped after 10 seconds: the game would wait forever.
+using GameOverTickFn = bool (*)(uintptr_t state);
+using FormRequestFn = void (*)(uintptr_t sora, int form);
+static GameOverTickFn o_GameOverTick;
+static bool h_GameOverTick(uintptr_t state) {
+    static int waited;
+    uintptr_t p2 = P2Sora();
+    if (Field<int32_t>(state, 0x10) != 4 || !(Global<uint32_t>(0x142a10508) & 1) || !p2) {
+        waited = 0;
+    } else if (++waited % 180 == 0 && waited <= 900 && !Global<uintptr_t>(kFormContext) && Persist().p2Form &&
+               GameFn<bool (*)(uintptr_t)>(0x1403aa4f0)(p2) && !(Field<uint32_t>(p2, 0x9b8) & 4) &&
+               !Field<uintptr_t>(p2, 0xd48) && !(Field<uint32_t>(p2, 0x18c) >> 14 & 1) &&
+               (waited > 600 || GameFn<bool (*)(uintptr_t, uintptr_t)>(0x1403a9ea0)(p2, GameFn<uintptr_t (*)(int)>(0x1403b68b0)(5)))) {
+        Log("P1 ha caido y P2 sigue en forma %d: P2 revierte", Persist().p2Form);
+        P2FormScope formScope;
+        GameFn<FormRequestFn>(0x14040ce60)(p2, 0);
+    }
+    return o_GameOverTick(state);
+}
+
 // Getting up in the middle of an enemy's combo meant going down again at once (2026-12-22: healed by an HP orb or Cure
 // in the same second player 2 fell). HP loss is ignored for a moment after getting up.
 static const ULONGLONG kSafeMs = 3000;
 static ULONGLONG g_safeUntil;
-static uintptr_t g_safeP2;
 
 static void ReviveFrame() {
     if (!g_downP2) return;
@@ -1165,6 +1233,9 @@ bool Install() {
         && Hook("StatChangeM", 0x1403d2c50, "48895c241048896c2418564883ec2048", (void*)h_StatChangeM, (void**)&o_StatChangeM)   // E-Dustries
         && Hook("SoraDeath", 0x140404d60, "40534883ec208b0594c66002488bdac1", (void*)h_SoraDeath, (void**)&o_SoraDeath)   // E-Dustries
         && Hook("SoraDeath2", 0x1404051e0, "40534883ec208b0514c26002488bd9c1", (void*)h_SoraDeath2, (void**)&o_SoraDeath2)   // E-Dustries
+        && Hook("GameOverTick", 0x1403fcec0, "40534883ec3048634110488bd983f808", (void*)h_GameOverTick, (void**)&o_GameOverTick)   // E-Dustries
+        && CheckBytes(0x1403a9ea0, "48895c2408574883ec20488bda488bf9")    // E-Dustries: command available
+        && CheckBytes(0x14040ce60, "48895c2410574883ec208bfa488bd9e8")    // E-Dustries: form change request
         && CheckBytes(0x140405a00, "40534883ec20488bd9e8124bfdff84c0")    // E-Dustries: Sora go-down
         && CheckBytes(0x1403d2e80, "8389b8090000044881c14c060000e94d")    // E-Dustries: downed flag on
         && CheckBytes(0x1403c86a0, "48895c24084889742410574883ec400f")    // E-Dustries: play motion

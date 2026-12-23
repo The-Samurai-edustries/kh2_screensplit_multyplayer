@@ -99,6 +99,31 @@ static uintptr_t h_EffectPos(uintptr_t inst) {
     return o_EffectPos(inst);
 }
 
+// E-Dustries: ribbon effects (trails, King Mickey's light). Each asks for 256 vertices per draw (0x140111970) and writes to
+// them without checking the answer, which is NULL once the frame's vertex buffer is full (crash of 2026-12-15 00:53).
+// Mickey's light grows to 210 ribbons, half the buffer; the split screen draws everything twice. Ribbons past a limit are
+// skipped, so the rest of the frame (HUD included) still fits. One picture alone never gets there.
+using RibbonDrawFn = void (*)(uintptr_t inst, uintptr_t params, uintptr_t node);
+static RibbonDrawFn o_RibbonDraw;
+static void h_RibbonDraw(uintptr_t inst, uintptr_t params, uintptr_t node) {
+    uintptr_t ctx = GameFn<uintptr_t (*)()>(0x14011c150)();
+    if (ctx) {
+        uintptr_t other = Field<uintptr_t>(ctx, 0x59b8);   // same two places as the allocator 0x140121ff0
+        uintptr_t buf = other ? other + 0x68 + (intptr_t)Field<int32_t>(other, 0x58) * 0x58
+                              : ctx + 0xc90 + 0x4b08 + (uintptr_t)Field<uint32_t>(ctx, 0xc90 + 0x4afc) * 0x58;
+        uint64_t size = Field<uint64_t>(buf, 0x28);
+        uint32_t used = Field<uint32_t>(buf, 0x30);
+        bool firstOfTwo = split::Running() && Global<int32_t>(kh2::CamIndex) == 0;
+        uint64_t limit = firstOfTwo ? size / 8 * 3 : size / 4 * 3;
+        if (size && used > limit) {
+            static int n = 0;
+            if (n++ < 10) Log("estela omitida: memoria de vertices %u de %llu KB", used >> 10, (unsigned long long)(size >> 10));
+            return;
+        }
+    }
+    o_RibbonDraw(inst, params, node);
+}
+
 static void h_ZoneSetup() {
     o_ZoneSetup();
     for (int i = 0; i < kSpells; i++) Containers()[i] = 0;   // previous zone's were destroyed with it
@@ -155,6 +180,8 @@ bool Install() {
         && CheckBytes(0x1402c5730, "4889742418574883ec20488b3dc7de89")    // ContainerUnlink
         && CheckBytes(0x140152430, "488bd14533c0488b0de3848600488b01")    // game heap alloc
         && CheckBytes(0x140152570, "488bd1488b0da6838600488b0148ff60")    // game heap free
+        && (!g_cfg.effectGuard ||
+            Hook("RibbonDraw", 0x1404b9260, "4c8bdc55574156498dab58ffffff4881", (void*)h_RibbonDraw, (void**)&o_RibbonDraw))
         && (!g_cfg.effectGuard ||
             Hook("EffectPos", 0x1402be970, "488b4930e967460000", (void*)h_EffectPos, (void**)&o_EffectPos));
 }

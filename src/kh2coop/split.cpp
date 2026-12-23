@@ -174,19 +174,64 @@ using VoidFn = void (*)();
 using SpriteFn = void (*)(intptr_t spr);
 using FlushDmaFn = uint32_t (*)(char);
 static TaskFn o_CrossfadeTick;
+static TaskFn o_CrossfadeInit;
 static VoidFn o_Composite, o_CamCommit;
 static SpriteFn o_SpriteBuild;
 static FlushDmaFn o_FlushDma;
 
-// Crossfade timer: frozen while split is on, ended when turned off.
+// E-Dustries: the crossfade task's life. The init task (0x140163110) deletes a running crossfade, swaps the normal scene
+// (task queue 3) for the dual-camera one (queue 5) and starts the tick task, kept in FadeTask. When its time is up the
+// tick removes queue 5 and ADDS the normal scene. An engine event (0x1402cc4b0 -> 0x140163020) only forgets the task
+// (FadeTask = 0) and, when it ends (0x1402cc0b0), adds the normal scene itself. With a 5-minute timer the forgotten tasks
+// stayed alive, one per event; once the split was off their time ran out and each added one more copy of the scene. With
+// everything drawn twice King Mickey's light overflowed the vertex buffer (crash of 2026-12-15 00:53, dump: 4 forgotten
+// tasks, the scene registered twice). A task of ours that is no longer the current one is now ended at once, and it adds
+// the normal scene only if the dual-camera one is still up.
+static const float kSplitTotal = 19998.0f;             // the timer StartCrossfade(10000) gives: marks our own tasks
+static const uintptr_t kDualFlag = 0x140ac183c;        // byte: dual-camera mode
+static const uintptr_t kEventActive = 0x142a11478;     // running engine event, 0 = none
+
+static bool DualCamera() { return Global<uint8_t>(kDualFlag) != 0; }
+
+static void DropTask(intptr_t task) {
+    if (Global<uintptr_t>(kh2::FadeTask) != (uintptr_t)task) Field<uintptr_t>(task, 0x68) = 0;   // its cleanup zeroes FadeTask
+    GameFn<TaskFn>(0x1401500b0)(task);
+}
+
 static void h_CrossfadeTick(intptr_t task) {
-    float* remaining = reinterpret_cast<float*>(task + 0x18);
-    float* total = reinterpret_cast<float*>(task + 0x20);
-    if (g_running) {
-        if (g_active) *remaining = *total;
-        else { *remaining = 0.0f; g_running = false; Log("split terminado"); }
+    float& remaining = Field<float>(task, 0x18);
+    float& total = Field<float>(task, 0x20);
+    bool current = Global<uintptr_t>(kh2::FadeTask) == (uintptr_t)task;
+    if (current && g_running && g_active && DualCamera()) {   // split on: frozen
+        total = remaining = kSplitTotal;                      // (also a crossfade of the game's that took over from ours)
+        Field<float>(task, 0x28) = 1.0f / kSplitTotal;
+        o_CrossfadeTick(task);
+        return;
     }
+    if (total != kSplitTotal) { o_CrossfadeTick(task); return; }   // the game's own
+    if (current || !Global<uintptr_t>(kh2::FadeTask)) g_running = false;
+    bool ended = !DualCamera() || (!current && Global<uintptr_t>(kh2::FadeTask));   // the mode is over, or another task's now
+    static int n = 0;
+    if (n++ < 50) Log("split terminado%s%s", current ? "" : " (tarea olvidada)", ended ? ", la escena normal ya estaba" : "");
+    if (ended) { DropTask(task); return; }
+    remaining = 0.0f;   // the game's own ending: dual-camera scene out, normal scene in
     o_CrossfadeTick(task);
+}
+
+// A wipe (type 1) deletes the running crossfade and its dual-camera scene without putting the normal one back, because
+// the game never starts one during a crossfade: the picture would stay black. The split ends first.
+static void h_CrossfadeInit(intptr_t task) {
+    uintptr_t fade = Global<uintptr_t>(kh2::FadeTask);
+    if (Field<int32_t>(task, 0x30) == 1 && fade && DualCamera() && Field<float>(fade, 0x20) == kSplitTotal) {
+        uintptr_t list = Field<uintptr_t>(GameFn<uintptr_t (*)()>(0x140150820)(), 8);
+        GameFn<void (*)(uintptr_t, uintptr_t)>(0x1401500c0)(list, fade);   // the task (its cleanup zeroes FadeTask)
+        GameFn<VoidFn>(0x1401633b0)();                                     // dual-camera scene out
+        GameFn<VoidFn>(0x140162f20)();                                     // normal scene in, mode off
+        Global<int32_t>(kh2::CamIndex) = 0;
+        g_running = false;
+        Log("split terminado (cortinilla del juego)");
+    }
+    o_CrossfadeInit(task);
 }
 
 // Composite draws the captured pass (camera 0) as a full-screen sprite over the camera-1 pass.
@@ -240,6 +285,11 @@ static uint32_t h_FlushDma(char kick) {
 
 bool Install() {
     return Hook("CrossfadeTick", 0x1401631e0, "40534883ec20f30f1051180f57db0f2f", (void*)h_CrossfadeTick, (void**)&o_CrossfadeTick)
+        && Hook("CrossfadeInit", 0x140163110, "40534883ec2048833d829b950000488b", (void*)h_CrossfadeInit, (void**)&o_CrossfadeInit)
+        && CheckBytes(0x1401500b0, "48c70100000000c3cccccccccccccccc")    // a task ends itself
+        && CheckBytes(0x1401500c0, "e9bbf5ffffcccccccccccccccccccccc")    // remove a task
+        && CheckBytes(0x1401633b0, "4883ec28e867d4feffba05000000448b")    // remove the dual-camera scene
+        && CheckBytes(0x140162f20, "4883ec2833c9c605eb5a5b0001e88eae")    // add the normal scene
         && Hook("CrossfadeComposite", 0x140172120, "40534883ec3065488b0425580000008b", (void*)h_Composite, (void**)&o_Composite)
         && Hook("SpriteBuild", 0x14015f940, "0fb641164c8bd10fb65117440fbf490c", (void*)h_SpriteBuild, (void**)&o_SpriteBuild)
         && Hook("CameraCommit", 0x14019cba0, "48895c240848896c2410488974241848", (void*)h_CamCommit, (void**)&o_CamCommit)
@@ -271,7 +321,8 @@ void Frame() {
     }
     bool target = party::P2Sora() || (!g_cfg.secondSora && friendctl::Goofy());
     g_active = g_wanted && target;
-    if (g_active && !g_running) {
+    // Not during an engine event, and not over a crossfade or a dual-camera scene that is still up (E-Dustries).
+    if (g_active && !g_running && !Global<uintptr_t>(kEventActive) && !Global<uintptr_t>(kh2::FadeTask) && !DualCamera()) {
         g_startFrame = g_frame;
         g_cam2Init = false;   // camera 2 starts from the game camera's current yaw
         g_cam2SlotValid = false;
