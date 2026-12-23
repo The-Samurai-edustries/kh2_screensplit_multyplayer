@@ -145,6 +145,9 @@ static void h_Hud2DTask(intptr_t task) {
     if (o && o == Global<uintptr_t>(kPlayerGauge) && p1 && p2 && Field<uintptr_t>(o, 0x40) == p2)
         Field<uintptr_t>(o, 0x40) = p1;
     if (o && o == g_gauge2 && Field<uintptr_t>(o, 0x40) != p2) Field<uintptr_t>(o, 0x40) = p2;   // never a stale Sora
+    // Player 2 left in this area: the gauge stops updating, but its pieces are 2D objects of their own that went on being
+    // drawn as they last were (seen in .33). Skipped here, they are not put in the frame's draw chain.
+    if (!p2 && g_gauge2 && o > g_gauge2 && o < g_gauge2 + kGaugeSize) return;
     if (cmdmenu::OwnsHudObject(o)) {   // P2's command menu pieces run in P2's HUD context
         // E-Dustries: one shared screen = one command menu on screen (P1's).
         //  p2_menu_hide=1: the piece updates as usual, then is taken back out of the manager's per-frame
