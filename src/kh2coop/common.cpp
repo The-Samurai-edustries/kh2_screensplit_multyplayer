@@ -134,6 +134,15 @@ void LoadConfig() {
     g_cfg.p2Marker = GetPrivateProfileIntA("coop", "p2_marker", 1, path) != 0;
     g_cfg.p2MarkerSize = GetPrivateProfileIntA("coop", "p2_marker_size", 60, path);
     if (g_cfg.p2MarkerSize < 20 || g_cfg.p2MarkerSize > 200) g_cfg.p2MarkerSize = 60;
+    // player 2's voice folder: relative to the game folder, or a full path; empty turns it off
+    char voiceDir[MAX_PATH];
+    GetPrivateProfileStringA("coop", "p2_voice", "p2-voice", voiceDir, sizeof(voiceDir), path);
+    if (!voiceDir[0] || strchr(voiceDir, ':')) {
+        strcpy_s(g_cfg.p2Voice, voiceDir);
+    } else {
+        char* slash = strrchr(path, '\\');
+        if (!slash || _snprintf_s(g_cfg.p2Voice, _TRUNCATE, "%.*s\\%s", (int)(slash - path), path, voiceDir) < 0) g_cfg.p2Voice[0] = 0;
+    }
     g_cfg.healProbe = GetPrivateProfileIntA("coop", "heal_probe", 0, path);
 }
 

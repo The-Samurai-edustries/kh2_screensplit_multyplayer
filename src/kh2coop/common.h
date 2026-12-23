@@ -57,6 +57,7 @@ struct Config {
     int  p2BookPage  = 0;       // E-Dustries: Zexion's book when it catches player 2: 0 = Sora in player 2's own form, 65..73 = always this page, 74+ = first of 7 extra pages a mod added, one per form (base, Valor, Wisdom, Limit, Master, Final, Anti)
     bool p2Marker    = true;    // E-Dustries: a reticle on the screen edge points at player 2 while out of view (shared screen)
     int  p2MarkerSize = 60;     // E-Dustries: its size in percent (the game's own reticles are drawn at 50)
+    char p2Voice[MAX_PATH] = {};   // E-Dustries: folder with player 2's battle voice files (absolute; empty = Sora's voice)
     int  healProbe   = 0;       // E-Dustries: diagnostics. 1 = watch P1's HP writes + StatusSlotFor callers, 2 = watch P2's HP writes + death actions
 };
 extern Config g_cfg;

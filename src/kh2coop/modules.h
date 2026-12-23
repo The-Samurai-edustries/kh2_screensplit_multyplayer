@@ -71,6 +71,13 @@ int DrawPriority(int prio);   // HUD registration: raises the marker above the g
 void Shutdown();
 }
 
+// ---------------------------------------------------------------- player 2's battle voice (voice.cpp)
+namespace voice {
+bool Install();
+void Frame();      // loads the world's voice file and points player 2's Sora at it
+void Shutdown();
+}
+
 // ---------------------------------------------------------------- player 2's command menu (cmdmenu.cpp)
 namespace cmdmenu {
 bool Install();
