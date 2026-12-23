@@ -806,6 +806,11 @@ static void DestroyObject(uintptr_t o) {
     destroy(type, o);
 }
 
+// A destroyed object stays in the object list for a while: +0x120 bit 28 = destroyed, waiting until its Keyblades and
+// effects are done too, bit 19 = deleted, taken out of the list by the next sweep (0x1403bf300). The game's own "is it
+// there" (0x1403ba720) tests both.
+static bool OnItsWayOut(uintptr_t o) { return (Field<uint32_t>(o, 0x120) & 0x10080000) != 0; }
+
 static void MoveReferences(uintptr_t from, uintptr_t to) {
     for (uintptr_t f : {0x1403bd2e0, 0x1403ab070, 0x1402c4480, 0x1403d06e0, 0x1403ac320, 0x1403e49b0, 0x14053dae0})
         GameFn<void (*)(uintptr_t, uintptr_t)>(f)(from, to);
@@ -908,7 +913,12 @@ static volatile int g_shutdownFrame;   // E-Dustries: frame the unload started
 static void FollowJoin() {
     bool want = input::Joined() && g_cfg.secondSora && !g_shuttingDown;
     uintptr_t sora = P2Sora();
-    if (!kh2::Player()) { g_coopMode = want; g_swapDepth = 0; return; }   // no area loaded: applies when one loads
+    if (!kh2::Player()) {   // no area loaded: applies when one loads
+        g_coopMode = want;
+        g_swapDepth = 0;
+        if (!want) Persist().p2Form = 0;   // gone during the load: its form too, or a later join would come in in it
+        return;
+    }
     // E-Dustries: no swap while player 1 is not a Sora (King Mickey has stepped in and the game has put the party away),
     // while a form change runs (it holds the Sora it replaces) or while a Keyblade is being changed.
     if (!g_shuttingDown && want != (sora != 0) &&
@@ -920,10 +930,14 @@ static void FollowJoin() {
             // E-Dustries: during an unload, still wait up to ~3 s (180 frames) for an idle moment: destroying player 2
             // mid-Cure crashed the game on 2026-12-20.
             bool forced = g_shuttingDown && g_frame - g_shutdownFrame > 180;
-            if (!kh2::InIdleAction(sora) && !forced) return;
+            if ((!kh2::InIdleAction(sora) && !forced) || OnItsWayOut(sora)) return;
+            // Knocked out in a Drive form: that is the game over, and it still counts as idle. Player 2 is gone after the retry.
+            uint32_t* status = Field<uint32_t*>(sora, kh2::obj::Status);
+            if (status && (int)status[0] <= 0 && !forced) return;
             SoraToGoofy(sora);
         } else {
             g_coopMode = false;
+            Persist().p2Form = 0;
         }
         return;
     }
@@ -931,7 +945,7 @@ static void FollowJoin() {
     friendctl::Refresh();
     uintptr_t goofy = friendctl::Goofy();
     if (goofy) {
-        if (!g_coopMode && kh2::InIdleAction(goofy)) GoofyToSora(goofy);
+        if (!g_coopMode && kh2::InIdleAction(goofy) && !OnItsWayOut(goofy)) GoofyToSora(goofy);
         return;
     }
     g_coopMode = true;   // spawns in Goofy's slot from now on (zone loads)
@@ -958,6 +972,9 @@ static void FindP2Sora() {
     int n = kh2::FindPoolObjects(kh2::SoraType, found, 4, kh2::Player());
     for (int i = 0; i < n; i++) {
         if (!kh2::InObjectList(found[i]) || found[i] == Global<uintptr_t>(kh2::SoraPtr)) continue;
+        // The Sora player 2 just left with: turned into Goofy a second time, there were three friends, and the third has no
+        // place in the party table (crash 2026-12-23 15:23, leaving in Master Form).
+        if (OnItsWayOut(found[i])) continue;
         g_p2Sora = found[i];
         Log("Sora P2 encontrado en %llx", Rel(g_p2Sora));
         cmdmenu::Adopt(g_p2Sora);
