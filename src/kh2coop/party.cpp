@@ -224,7 +224,32 @@ static void h_SlotWriteBack(uint8_t* slot) {
 // paths. Both are preloaded: the member (resolved with coop mode off) and the second Sora.
 using ObjPreloadFn = void (*)(uint32_t id, uint32_t priority, int x);
 static ObjPreloadFn o_ObjPreload;
+
+// E-Dustries: room for Sora's files. The packer (0x14039d590) keeps a fixed room for priorities 2300..2399 (Sora and the
+// Keyblades; size at 0x1429fb430), so a Keyblade of another size doesn't move what is packed behind it: party members,
+// NPCs, enemies, all alive and holding plain pointers. Player 2's outfit (model, companion archive and its own Keyblade)
+// overflows that room, and then a Keyblade swap moved an NPC's files under it (edustries.31, dump of 2026-12-23 03:21).
+// The outfit's share (1.2 MB with the largest Keyblade) is added on a zone load, before anything of the zone is alive.
+static const uintptr_t kSoraRoom = 0x1429fb430;
+static const uint32_t kOutfitRoom = 0x150000;
+
+static void SetSoraRoom(bool outfit) {
+    Persistent& ps = Persist();
+    uint32_t now = Global<uint32_t>(kSoraRoom);
+    if (!now) return;   // the game has not set it yet
+    if (now != ps.soraRoomSet) ps.soraRoom = now;   // the game's own value
+    uint32_t want = ps.soraRoom + (outfit ? kOutfitRoom : 0);
+    ps.soraRoomSet = want;
+    if (want == now) return;
+    Global<uint32_t>(kSoraRoom) = want;
+    Log("sitio para los archivos de Sora: %u KB -> %u KB", now >> 10, want >> 10);
+}
+
 static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
+    if ((id & 0xfffffff) == 0x237 && !kh2::IsLiveSora(kh2::Player())) {
+        uint32_t baseId = GameFn<uint32_t (*)(int)>(0x140405190)(0) & 0xFFFF;
+        SetSoraRoom(g_coopMode && P2LookId(baseId) != baseId);
+    }
     if ((id & 0xfffffff) == 0x237 && g_coopMode) {
         g_coopMode = false;
         o_ObjPreload(id, priority, x);
@@ -418,6 +443,75 @@ static uintptr_t h_ResAcquire(const char* name, int priority) {
         }
     }
     return o_ResAcquire(name, priority);
+}
+
+// E-Dustries: changing the Keyblade in the menu. WeaponSwap 0x1403d59c0(wait, character id, hand, item) takes away the
+// old Keyblade object, frees EVERY file at its priority, loads the new one, re-packs and builds the new object. It
+// only knows player 1: player 2's Keyblade was left alive on freed files. So player 2's is taken away first, its new one
+// is loaded together with player 1's (before the re-pack) and it is built again at the end, the way a new Sora gets
+// his (WeaponCreate 0x1403d7c70). Weapon object: +8 object entry handle, +0xc0c priority; a Sora holds them at +0xd60.
+using WeaponSwapFn = void (*)(void* wait, int charId, int hand, int item);
+using WeaponLoadFn = void (*)(int kind, int hand, uint32_t objId, int priority, int x);
+static WeaponSwapFn o_WeaponSwap;
+static WeaponLoadFn o_WeaponLoad;
+static struct { bool active; uint32_t id[2]; int kind; } g_swap;   // object ids to load for player 2, per hand
+
+static uintptr_t& WeaponOf(uintptr_t sora, int hand) { return Field<uintptr_t>(sora, 0xd60 + hand * 8); }
+static uint32_t ObjIdOf(uintptr_t obj) {
+    uintptr_t entry = kh2::HandleToPtr(Field<uint32_t>(obj, 8));
+    return entry ? Field<uint32_t>(entry, 0) & 0xFFFF : 0;
+}
+
+static void h_WeaponLoad(int kind, int hand, uint32_t objId, int priority, int x) {
+    o_WeaponLoad(kind, hand, objId, priority, x);
+    if (!g_swap.active) return;
+    for (int h = 0; h < 2; h++)
+        if (g_swap.id[h] && g_swap.id[h] != (objId & 0xFFFF)) o_WeaponLoad(g_swap.kind, h, g_swap.id[h], priority, x);
+}
+
+static void h_WeaponSwap(void* wait, int charId, int hand, int item) {
+    uintptr_t p1 = kh2::Player(), p2 = P2Sora();
+    uintptr_t entry = p2 ? kh2::HandleToPtr(Field<uint32_t>(p2, 8)) : 0;
+    if (charId != 1 || hand < 0 || hand > 1 || !entry || !kh2::IsLiveSora(p1) || g_swap.active) {
+        o_WeaponSwap(wait, charId, hand, item);
+        return;
+    }
+    uintptr_t old1 = WeaponOf(p1, hand);
+    int priority = old1 ? Field<int32_t>(old1, 0xc0c) : 2301 + hand;
+    g_swap = {};
+    g_swap.kind = Field<uint16_t>(entry, 0x4e);
+    bool hidden[2] = {};
+    for (int h = 0; h < 2; h++) {
+        uintptr_t w = WeaponOf(p2, h);
+        if (!w || Field<int32_t>(w, 0xc0c) != priority) continue;   // its files stay
+        // The right hand holds the Keyblade just picked, in the outfit's version; another hand keeps its own.
+        uint32_t id = h == 0 && hand == 0 ? GameFn<uint32_t (*)(int, int)>(0x1403ef8b0)(g_swap.kind, item) & 0xFFFF : 0;
+        g_swap.id[h] = id ? id : ObjIdOf(w);
+        hidden[h] = GameFn<bool (*)(uintptr_t)>(0x1403ba840)(w);
+        GameFn<void (*)(uintptr_t)>(0x1403eff20)(w);
+        WeaponOf(p2, h) = 0;
+    }
+    Log("cambio de Llave Espada: objeto %x, prioridad %d; P2 recibe %x / %x", item, priority, g_swap.id[0], g_swap.id[1]);
+    g_swap.active = true;
+    o_WeaponSwap(wait, charId, hand, item);   // may wait for the files, a few frames
+    g_swap.active = false;
+    if (P2Sora() != p2) { Log("cambio de Llave Espada: P2 ya no esta"); return; }
+    for (int h = 0; h < 2; h++) {
+        if (!g_swap.id[h] || WeaponOf(p2, h)) continue;
+        uint32_t id = g_swap.id[h];
+        if (!ObjModelResident(id)) {   // not in memory: the one player 1 has just been given
+            uintptr_t w1 = WeaponOf(p1, hand);
+            Log("cambio de Llave Espada: %x no esta en memoria, P2 usa la de P1", id);
+            id = w1 ? ObjIdOf(w1) : 0;
+            if (!id) continue;
+        }
+        GameFn<void (*)(uintptr_t, uint32_t, int)>(0x1403d7c70)(p2, id, h);
+        uintptr_t w = WeaponOf(p2, h);
+        uintptr_t type = w ? kh2::HandleToPtr(Field<uint32_t>(w, 0)) : 0;
+        // As the game does for player 1: a Keyblade that was out is shown again (type vtable +0x88).
+        if (type && !hidden[h]) reinterpret_cast<void (*)(uintptr_t, uintptr_t)>(Field<uintptr_t>(Field<uintptr_t>(type, 0), 0x88))(type, w);
+    }
+    Log("cambio de Llave Espada: P2 lista");
 }
 
 // E-Dustries: Zexion's book. Its page is a flat picture on the book's own model (object 0x97e, B_EX410), one per Sora
@@ -1081,6 +1175,13 @@ bool Install() {
         && Hook("SlotWriteBack", 0x1403c2120, "40534883ec20488bd98b8950020000e8", (void*)h_SlotWriteBack, (void**)&o_SlotWriteBack)
         && Hook("ObjPreload", 0x1403e0460, "48895c24104889742418574883ec208b", (void*)h_ObjPreload, (void**)&o_ObjPreload)
         && CheckBytes(0x1403e0660, "40535557415541574883ec30458be941")    // E-Dustries: ObjLoad
+        && Hook("WeaponSwap", 0x1403d59c0, "44894c242048894c2408535657415441", (void*)h_WeaponSwap, (void**)&o_WeaponSwap)   // E-Dustries
+        && Hook("WeaponLoad", 0x1403e0a20, "48895c240848896c2410488974241857", (void*)h_WeaponLoad, (void**)&o_WeaponLoad)   // E-Dustries
+        && CheckBytes(0x1403d7c70, "48895c240848896c2410488974241857")    // E-Dustries: weapon create
+        && CheckBytes(0x1403eff20, "40534883ec20488bd98b09e840d30b00")    // E-Dustries: weapon destroy
+        && CheckBytes(0x1403ba840, "40534883ec20f7812401000080010000")    // E-Dustries: object hidden
+        && CheckBytes(0x1403ef8b0, "40534883ec2085c9743f85d2743b4863")    // E-Dustries: weapon object id (kind, item)
+        && CheckBytes(0x14039e270, "890dbad165028915bcd165028915b2d1")    // E-Dustries: file rooms (see SetSoraRoom)
         && Hook("FormLoad", 0x1403e0630, "4883ec28e8574b020041b9070000008b", (void*)h_FormLoad, (void**)&o_FormLoad)   // E-Dustries
         && Hook("TrapObjPart", 0x14042bae0, "40534883ec20488bd98b09e880170800", (void*)h_TrapObjPart, (void**)&o_TrapObjPart)   // E-Dustries
         && Hook("TrapTexAnim", 0x14042f820, "40534883ec208b59088b09e840da0700", (void*)h_TrapTexAnim, (void**)&o_TrapTexAnim)   // E-Dustries

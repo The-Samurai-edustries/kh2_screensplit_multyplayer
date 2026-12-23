@@ -74,6 +74,7 @@ struct Persistent {
     uint8_t p2Form;                        // party.cpp: player 2's current Drive form (0 = none)
     alignas(16) uint8_t p2Record[0x120];   // character record (0x114 bytes, as save + (idx-1) * 0x114)
     alignas(16) uint8_t p2Root[0x1050];    // save root, up to and including the drive block (+0x1038..+0x1043)
+    uint32_t soraRoom, soraRoomSet;        // party.cpp: the game's own room for Sora's files, and the value set over it
 };
 Persistent& Persist();
 
