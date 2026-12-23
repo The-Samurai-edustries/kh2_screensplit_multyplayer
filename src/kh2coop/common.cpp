@@ -131,6 +131,9 @@ void LoadConfig() {
     g_cfg.shareHeals = GetPrivateProfileIntA("coop", "share_heals", 1, path) != 0;
     g_cfg.p2Look = GetPrivateProfileIntA("coop", "p2_look", 0, path);
     g_cfg.p2BookPage = GetPrivateProfileIntA("coop", "p2_book_page", 0, path);
+    g_cfg.p2Marker = GetPrivateProfileIntA("coop", "p2_marker", 1, path) != 0;
+    g_cfg.p2MarkerSize = GetPrivateProfileIntA("coop", "p2_marker_size", 60, path);
+    if (g_cfg.p2MarkerSize < 20 || g_cfg.p2MarkerSize > 200) g_cfg.p2MarkerSize = 60;
     g_cfg.healProbe = GetPrivateProfileIntA("coop", "heal_probe", 0, path);
 }
 

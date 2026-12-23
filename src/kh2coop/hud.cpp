@@ -108,6 +108,7 @@ static void h_HudCreate() {
 }
 
 static void h_HudDestroy() {
+    marker::Forget();   // E-Dustries: its reticle goes with the HUD
     if (g_gauge2) {   // destroyed like the game's own pieces, before the HUD's allocator goes away
         auto destroy = *reinterpret_cast<void (**)(uintptr_t, int)>(Field<uintptr_t>(g_gauge2, 0) + 0x18);
         destroy(g_gauge2, 1);

@@ -62,6 +62,14 @@ void Frame();   // player 2's gauge: create with the HUD, bind to the second Sor
 void Shutdown();
 }
 
+// ---------------------------------------------------------------- off-screen marker for player 2 (marker.cpp)
+namespace marker {
+bool Install();
+void Frame();
+void Forget();     // the battle HUD goes away and takes the marker with it
+void Shutdown();
+}
+
 // ---------------------------------------------------------------- player 2's command menu (cmdmenu.cpp)
 namespace cmdmenu {
 bool Install();
