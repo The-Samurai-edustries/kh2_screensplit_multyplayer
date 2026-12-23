@@ -27,6 +27,7 @@ static const size_t kPoolFree = 0x11a18;
 static const size_t kLockOnSize = 0x848;
 static const size_t kSecond = 0x218;
 static const int kType = 0x19;
+static const int kDepth = 500;   // any distance inside the draw step's 1..4000000 (a real lock-on has a few hundred)
 static const uint32_t kDead = 1, kGroupHidden = 2, kHidden = 0x40, kFrozen = 0x100;
 
 using SpriteFn = void (*)(uintptr_t spr);
@@ -77,6 +78,7 @@ static void Update(uintptr_t spr) {
         g_y += (e.y - g_y) * 0.5f;
         Field<int32_t>(spr, 0x1c0) = (int)g_x;
         Field<int32_t>(spr, 0x1c4) = (int)g_y;
+        Field<int32_t>(spr, 0x208) = kDepth;   // the draw step (0x14016abc0) skips a reticle that is too near or too far
     }
     Field<float>(spr, 0x1d0) = g_cfg.p2MarkerSize / 100.0f;
     GameFn<SpriteFn>(0x14016b3c0)(spr);   // rest of the sprite update (animation, removal)

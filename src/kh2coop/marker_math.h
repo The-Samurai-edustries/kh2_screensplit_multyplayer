@@ -9,6 +9,7 @@ constexpr float kCentreX = 256.0f, kCentreY = 208.0f;
 constexpr float kHalfW = 341.0f, kHalfH = 208.0f;
 constexpr float kGsCentre = 2048.0f;     // the matrix projects around the PS2 GS centre
 constexpr float kInset = 34.0f;          // the marker's centre stays this far inside the screen
+constexpr float kBottom = 132.0f;        // lowest place, below the centre: just above the MP / Drive bars
 constexpr float kHysteresis = 16.0f;     // once shown, the target has to come this far back in
 
 struct Edge {
@@ -28,9 +29,9 @@ inline Edge Place(const float* m, const float* p, bool shown) {
     if (w > 0.0f && fabsf(dx) <= (kHalfW - pull) * w && fabsf(dy) <= (kHalfH - pull) * w) return {false, 0, 0};
 
     // follow the direction from the centre until the inset rectangle
-    float hw = kHalfW - kInset, hh = kHalfH - kInset;
+    float hw = kHalfW - kInset, hh = dy > 0.0f ? kBottom : kHalfH - kInset;
     float r = fmaxf(fabsf(dx) / hw, fabsf(dy) / hh);
-    if (!(r > 1e-6f)) return {true, kCentreX, kCentreY + hh};   // straight behind: bottom middle
+    if (!(r > 1e-6f)) return {true, kCentreX, kCentreY + kBottom};   // straight behind: bottom middle
     return {true, kCentreX + dx / r, kCentreY + dy / r};
 }
 
