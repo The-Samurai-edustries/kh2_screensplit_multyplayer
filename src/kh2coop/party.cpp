@@ -755,6 +755,26 @@ static void h_PlayerBind(uintptr_t obj) {
     o_PlayerBind(obj);
 }
 
+// Reaction commands offered by a motion (2026-12-23, "Soar" stuck on player 1's screen). Motions carry timed events; number
+// 0x14 (0x14040d9b4) offers a reaction command, e.g. "Soar" while Sora floats in a whirlwind. The game always gives it to
+// g_Player: player 2's own motion filled player 1's menu every frame (+0x9d4), marked player 1 (+0x18c, +0x638) and left
+// player 2 without the command. So for player 2's motions that one event sees player 2 as the player. Events of anything
+// else (enemies, objects) still go to player 1.
+using MotionEventFn = void (*)(const uint8_t* event, uintptr_t ctx);
+static MotionEventFn o_MotionEvent;
+static void h_MotionEvent(const uint8_t* event, uintptr_t ctx) {
+    uintptr_t& player = Global<uintptr_t>(kh2::PlayerPtr);
+    uintptr_t p2 = event[4] == 0x14 ? P2Sora() : 0;
+    // Without its own menu (+0xdd0) player 2 would still write into player 1's.
+    if (!p2 || Field<uintptr_t>(ctx, 0x10) != p2 || p2 == player || !Field<uintptr_t>(p2, 0xdd0)
+        || Field<uintptr_t>(p2, 0xdd0) == Field<uintptr_t>(player, 0xdd0)) { o_MotionEvent(event, ctx); return; }
+    uintptr_t p1 = std::exchange(player, p2);
+    o_MotionEvent(event, ctx);
+    player = p1;
+    static bool said;
+    if (!std::exchange(said, true)) Log("reaccion: orden %x ofrecida al propio jugador 2 (movimiento)", *(const uint16_t*)(event + 6));
+}
+
 // Player 2's forms take no party members: Donald and Goofy are player 1's. DriveRequirement 0x1404005e0
 // (cmd; 0 = available, 1 = member unable, 2 = member missing) and AbsorbParty 0x140400b20(form) run from the
 // commanding Sora's update.
@@ -1300,6 +1320,7 @@ bool Install() {
         && Hook("SoraDestroy", 0x140404bb0, "488bca48c7056a4e6e0200000000e96d", (void*)h_SoraDestroy, (void**)&o_SoraDestroy)
         && Hook("PlayerBind", 0x1403aa850, "40534883ec208b15744f6602488bd985", (void*)h_PlayerBind, (void**)&o_PlayerBind)
         && Hook("DriveRequirement", 0x1404005e0, "40535741564883ec300fb741026683f8", (void*)h_DriveRequirement, (void**)&o_DriveRequirement)
+        && Hook("MotionEvent", 0x14040d810, "4053574883ec58488b05dab934004833", (void*)h_MotionEvent, (void**)&o_MotionEvent)
         && Hook("AbsorbParty", 0x140400b20, "48895c24084889742410574883ec300f", (void*)h_AbsorbParty, (void**)&o_AbsorbParty)
         && Hook("ResAcquire", 0x14039cc40, "40534883ec20e895150000488bd84885", (void*)h_ResAcquire, (void**)&o_ResAcquire)   // E-Dustries
         && CheckBytes(0x1403e0cc0, "48895c2408574883ec206683794e0048")    // E-Dustries: weapon object id
