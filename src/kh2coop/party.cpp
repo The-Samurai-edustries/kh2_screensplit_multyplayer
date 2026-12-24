@@ -298,6 +298,15 @@ static void GrowSoraRoom(uint32_t bytes) {
     Log("P2 entra en forma %d: sitio para los archivos de Sora +%u KB", Persist().p2Form, bytes >> 10);
 }
 
+// Player 2's normal outfit, when the zone is loaded with player 2 in a form.
+static void LoadBaseOutfit(uint32_t priority) {
+    if (!Persist().p2Form) return;
+    uint32_t baseId = GameFn<uint32_t (*)(int)>(0x140405190)(0) & 0xFFFF, lookId = P2LookId(baseId);
+    if (lookId == baseId) return;
+    GameFn<void (*)(uint32_t, uint32_t, int, int)>(0x1403e0660)(lookId, priority, 5, -1);
+    Log("p2_look: P2 en forma %d, aspecto base %x pedido para revertir", Persist().p2Form, lookId);
+}
+
 static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     if ((id & 0xfffffff) == 0x237 && !kh2::IsLiveSora(kh2::Player())) {
         uint32_t baseId = GameFn<uint32_t (*)(int)>(0x140405190)(0) & 0xFFFF;
@@ -310,7 +319,12 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     }
     bool outer = g_inObjPreload;
     g_inObjPreload = true;
-    bool ownRoom = (id & 0xfffffff) == 0x237 && g_coopMode && !kh2::IsLiveSora(kh2::Player()) && forms::ZoneForm();
+    // The normal outfit has to be asked for before a form with a room of its own: its Keyblade would otherwise be loaded
+    // into that room as well, the normal Sora would use that copy after the revert, and the next form's files land on it.
+    const bool zoneSora = (id & 0xfffffff) == 0x237 && g_coopMode && !kh2::IsLiveSora(kh2::Player());
+    const bool early = zoneSora && forms::OwnRoom();
+    if (early) LoadBaseOutfit(priority);
+    bool ownRoom = zoneSora && forms::ZoneForm();
     bool zoneForm = !ownRoom && (id & 0xfffffff) == 0x237 && g_coopMode && Persist().p2Form && !kh2::IsLiveSora(kh2::Player());
     uint32_t use = zoneForm ? SoraRoomUse() : 0;
     if (!ownRoom) o_ObjPreload(id, priority, x);
@@ -318,13 +332,7 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     g_inObjPreload = outer;
     // E-Dustries: a zone load with player 2 in a Drive form also needs the base outfit, for the revert (same call as
     // the party slot's own branch: ObjLoad 0x1403e0660(id, priority, 5, -1)).
-    if ((id & 0xfffffff) == 0x237 && g_coopMode && Persist().p2Form && !kh2::IsLiveSora(kh2::Player())) {
-        uint32_t baseId = GameFn<uint32_t (*)(int)>(0x140405190)(0) & 0xFFFF, lookId = P2LookId(baseId);
-        if (lookId != baseId) {
-            GameFn<void (*)(uint32_t, uint32_t, int, int)>(0x1403e0660)(lookId, priority, 5, -1);
-            Log("p2_look: P2 en forma %d, aspecto base %x pedido para revertir", Persist().p2Form, lookId);
-        }
-    }
+    if (zoneSora && !early) LoadBaseOutfit(priority);
     if ((id & 0xfffffff) == 0x237 && g_coopMode && !kh2::IsLiveSora(kh2::Player())) forms::ZoneRequested();
 }
 
@@ -775,6 +783,25 @@ static void h_MotionEvent(const uint8_t* event, uintptr_t ctx) {
     player = p1;
     static bool said;
     if (!std::exchange(said, true)) Log("reaccion: orden %x ofrecida al propio jugador 2 (movimiento)", *(const uint16_t*)(event + 6));
+}
+
+// Diagnostics (2026-12-23): Sonic Rave and Ars Arcanum's repeated presses don't get through for player 2, Ragnarok's do.
+// Logs each step of player 2's Limit Form attacks (motions 211 to 247): the prompt on both menus (+0xb42), the command the
+// menu gave out (+8), the marks the follow-ups are checked against (+0x638, +0x18c) and whether a Limit runs.
+static void LimitLog() {
+    static int lines;
+    static uint32_t last[5];
+    uintptr_t p2 = P2Sora();
+    if (lines >= 400 || !HasOwnMenu(p2) || Field<int32_t>(p2, 0xde0) != 3) return;
+    int motion = Field<int32_t>(p2, 0x180);
+    if (motion < 211 || motion > 247) { last[0] = 0; return; }
+    uintptr_t m1 = Field<uintptr_t>(kh2::Player(), 0xdd0), m2 = Field<uintptr_t>(p2, 0xdd0);
+    uint32_t now[5] = { (uint32_t)motion, Field<uint16_t>(m2, 0xb42), Field<uint16_t>(m1, 0xb42), Field<uint16_t>(m2, 8), Field<uint32_t>(p2, 0x638) };
+    if (!memcmp(now, last, sizeof(now))) return;
+    memcpy(last, now, sizeof(now));
+    lines++;
+    Log("limite P2: movimiento %u, aviso P2 %x, aviso P1 %x, orden %x, marca %x (%x), limite activo %d", now[0], now[1], now[2], now[3],
+        now[4], Field<uint32_t>(p2, 0x18c), Global<uintptr_t>(0x142a24cc0) != 0);
 }
 
 // Player 2's forms take no party members: Donald and Goofy are player 1's. DriveRequirement 0x1404005e0
@@ -1296,6 +1323,7 @@ static int h_StatChangeM(uintptr_t self, uintptr_t obj, int amount, int index, b
 }
 
 void Frame() {
+    LimitLog();
     HpWatchFrame();
     FindP2Sora();
     ReviveFrame();

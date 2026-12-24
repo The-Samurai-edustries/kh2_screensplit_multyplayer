@@ -209,6 +209,12 @@ static uintptr_t FindOwn(const char* name) {
         if (IsOwn(Prio(e)) && !strcmp(Name(e), name)) return e;
     return 0;
 }
+// The copy player 2 uses. What the normal Soras have in this zone (2300, Keyblades 2301) goes first, as in the game: a file
+// in the form room is gone with the next form, while the normal Sora's Keyblade is still drawn.
+static uintptr_t FindP2(const char* name) {
+    uintptr_t e = FindName(name, IsOwn);
+    return e && Prio(e) >= 2300 && Prio(e) < kOwn ? e : FindOwn(name);
+}
 
 static uintptr_t h_ResQueue(const char* name, int priority, uint64_t size) {
     if (g_collect.on) {         // only adding up what a form needs
@@ -506,7 +512,7 @@ static bool HaveOwn() {
 // ResAcquire with priority -1 takes the first file of that name. Player 2's copies are only for player 2.
 bool Acquire(const char* name, int priority, bool p2, uintptr_t& address) {
     if (g_cfg.bothForms < 2 || priority != -1 || !name || !HaveOwn()) return false;
-    uintptr_t e = p2 && g_cfg.bothForms >= 3 ? FindOwn(name) : FindName(name, IsOwn);
+    uintptr_t e = p2 && g_cfg.bothForms >= 3 ? FindP2(name) : FindName(name, IsOwn);
     if (!e || Prio(e) >= 10000) return false;
     Field<uint16_t>(e, 2)++;
     address = Addr(e);
@@ -516,7 +522,7 @@ using PrioByNameFn = int (*)(const char* name);
 static PrioByNameFn o_PrioByName;
 static int h_PrioByName(const char* name) {     // a Keyblade is looked up at its owner's priority + 1 or 2
     if (name && HaveOwn()) {
-        uintptr_t e = g_cfg.bothForms >= 3 && party::P2Scope() ? FindOwn(name) : FindName(name, IsOwn);
+        uintptr_t e = g_cfg.bothForms >= 3 && party::P2Scope() ? FindP2(name) : FindName(name, IsOwn);
         if (e) return Prio(e);
     }
     return o_PrioByName(name);

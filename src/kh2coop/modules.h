@@ -55,6 +55,7 @@ bool Install();
 void Frame();
 void Shutdown();
 uint32_t ZoneRoom(uint32_t outfitRoom, bool coop);   // bytes to add to Sora's room for the zone being loaded
+bool OwnRoom();              // player 2's forms have a room of their own in this zone
 bool ZoneForm();                                     // zone load, player 2 in a form: true = loaded into its own room
 void ZoneRequested();                                // Sora's files of that zone have been asked for
 bool LoadForm(uint32_t objId);                       // form change task: true = loaded into player 2's own room
