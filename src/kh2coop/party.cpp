@@ -761,14 +761,16 @@ static void h_PlayerBind(uintptr_t obj) {
 // player 2 without the command. So for player 2's motions that one event sees player 2 as the player. Events of anything
 // else (enemies, objects) still go to player 1.
 using MotionEventFn = void (*)(const uint8_t* event, uintptr_t ctx);
+// The second Sora, with a command menu of its own (+0xdd0): without one it would still write into player 1's.
+static bool HasOwnMenu(uintptr_t o) {
+    uintptr_t p1 = kh2::Player();
+    return o && o == P2Sora() && p1 && Field<uintptr_t>(o, 0xdd0) && Field<uintptr_t>(o, 0xdd0) != Field<uintptr_t>(p1, 0xdd0);
+}
 static MotionEventFn o_MotionEvent;
 static void h_MotionEvent(const uint8_t* event, uintptr_t ctx) {
+    if (event[4] != 0x14 || !HasOwnMenu(Field<uintptr_t>(ctx, 0x10))) { o_MotionEvent(event, ctx); return; }
     uintptr_t& player = Global<uintptr_t>(kh2::PlayerPtr);
-    uintptr_t p2 = event[4] == 0x14 ? P2Sora() : 0;
-    // Without its own menu (+0xdd0) player 2 would still write into player 1's.
-    if (!p2 || Field<uintptr_t>(ctx, 0x10) != p2 || p2 == player || !Field<uintptr_t>(p2, 0xdd0)
-        || Field<uintptr_t>(p2, 0xdd0) == Field<uintptr_t>(player, 0xdd0)) { o_MotionEvent(event, ctx); return; }
-    uintptr_t p1 = std::exchange(player, p2);
+    uintptr_t p1 = std::exchange(player, Field<uintptr_t>(ctx, 0x10));
     o_MotionEvent(event, ctx);
     player = p1;
     static bool said;
