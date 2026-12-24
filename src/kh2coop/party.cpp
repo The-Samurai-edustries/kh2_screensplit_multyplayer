@@ -785,6 +785,31 @@ static void h_MotionEvent(const uint8_t* event, uintptr_t ctx) {
     if (!std::exchange(said, true)) Log("reaccion: orden %x ofrecida al propio jugador 2 (movimiento)", *(const uint16_t*)(event + 6));
 }
 
+// The same from a script: function 0x140430010 (menu slot, command, object, n) puts a command into g_Player's menu. Enemies
+// and objects use it, and so does Limit Form's own script (in P_EX100_KH1F.mdlx) for the repeated presses of Sonic Rave and
+// Strike Raid ("Rave", "Finish", "Raid", "Judgment"). Player 2's own move offers them to player 2.
+using ScriptOfferFn = void (*)(uintptr_t args);
+static ScriptOfferFn o_ScriptOffer;
+static bool OfferIsP2s(uintptr_t args) {
+    uintptr_t p2 = P2Sora();
+    if (!HasOwnMenu(p2)) return false;
+    if (InP2Update()) return true;
+    uintptr_t from = kh2::HandleToPtr(Field<uint32_t>(args, 0x10));
+    if (from && kh2::HandleToPtr(Field<uint32_t>(from, 4)) == p2) return true;
+    // Limit Form's commands (group 0x2c3) while the running Limit is player 2's, whatever object the prompt points at.
+    uintptr_t limit = Global<uintptr_t>(0x142a24cc0), cmd = GameFn<uintptr_t (*)(int)>(0x1403b68b0)(Field<int32_t>(args, 8));
+    return limit && cmd && Field<uint16_t>(cmd, 2) == 0x2c3 && kh2::HandleToPtr(Field<uint32_t>(limit, 0xc)) == p2;
+}
+static void h_ScriptOffer(uintptr_t args) {
+    if (!OfferIsP2s(args)) { o_ScriptOffer(args); return; }
+    static bool said;
+    if (!std::exchange(said, true)) Log("reaccion: orden %x ofrecida al propio jugador 2 (programa)", Field<uint32_t>(args, 8));
+    uintptr_t& player = Global<uintptr_t>(kh2::PlayerPtr);
+    uintptr_t p1 = std::exchange(player, P2Sora());
+    o_ScriptOffer(args);
+    player = p1;
+}
+
 // Diagnostics (2026-12-23): Sonic Rave and Ars Arcanum's repeated presses don't get through for player 2, Ragnarok's do.
 // Logs each step of player 2's Limit Form attacks (motions 211 to 247): the prompt on both menus (+0xb42), the command the
 // menu gave out (+8), the marks the follow-ups are checked against (+0x638, +0x18c) and whether a Limit runs.
@@ -1351,6 +1376,7 @@ bool Install() {
         && Hook("PlayerBind", 0x1403aa850, "40534883ec208b15744f6602488bd985", (void*)h_PlayerBind, (void**)&o_PlayerBind)
         && Hook("DriveRequirement", 0x1404005e0, "40535741564883ec300fb741026683f8", (void*)h_DriveRequirement, (void**)&o_DriveRequirement)
         && Hook("MotionEvent", 0x14040d810, "4053574883ec58488b05dab934004833", (void*)h_MotionEvent, (void**)&o_MotionEvent)
+        && Hook("ScriptOffer", 0x140430010, "40534883ec50488b05db9132004833c4", (void*)h_ScriptOffer, (void**)&o_ScriptOffer)
         && Hook("AbsorbParty", 0x140400b20, "48895c24084889742410574883ec300f", (void*)h_AbsorbParty, (void**)&o_AbsorbParty)
         && Hook("ResAcquire", 0x14039cc40, "40534883ec20e895150000488bd84885", (void*)h_ResAcquire, (void**)&o_ResAcquire)   // E-Dustries
         && CheckBytes(0x1403e0cc0, "48895c2408574883ec206683794e0048")    // E-Dustries: weapon object id
