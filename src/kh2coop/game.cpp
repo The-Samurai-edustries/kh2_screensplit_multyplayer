@@ -1,4 +1,5 @@
 #include "game.h"
+#include "cache.h"
 
 using namespace kc;
 
@@ -62,10 +63,23 @@ bool IsLiveGoofy(uintptr_t o) {
 int FindPoolObjects(uintptr_t typeObj, uintptr_t* out, int max, uintptr_t skip) {
     const uint32_t want = StaticHandle(typeObj);
     int n = 0;
-    for (uintptr_t a = VA(DataStart); a < VA(DataEnd) && n < max; a += 0x10) {
-        if (*reinterpret_cast<uint32_t*>(a) != want || a == skip) continue;
-        const float* sc = reinterpret_cast<const float*>(a + obj::Scale);
-        if (sc[0] == 1.0f && sc[1] == 1.0f && sc[2] == 1.0f && Pos(a)[3] == 1.0f) out[n++] = a;
+    auto scan = [&](uintptr_t from, uintptr_t to) {
+        for (uintptr_t a = from; a < to && n < max; a += 0x10) {
+            if (*reinterpret_cast<uint32_t*>(a) != want || a == skip) continue;
+            const float* sc = reinterpret_cast<const float*>(a + obj::Scale);
+            if (sc[0] == 1.0f && sc[1] == 1.0f && sc[2] == 1.0f && Pos(a)[3] == 1.0f) out[n++] = a;
+        }
+    };
+    // The objects are in the pieces the game takes off the top of its file memory at startup. With cache_mb that is
+    // somewhere else: then its own block is empty and the new one is searched from where the files end.
+    const uintptr_t base = VA(0x140000000), start = filecache::Start(base);
+    if (start == base + filecache::kOwnStart) {
+        scan(VA(DataStart), VA(DataEnd));
+    } else {
+        const uintptr_t end = start + filecache::Bytes(base);
+        scan(Global<uintptr_t>(0x140749740) & ~uintptr_t(0xf), end - 0x80);     // nothing readable behind it
+        scan(VA(DataStart), base + filecache::kOwnStart);
+        scan(base + filecache::kOwnEnd, VA(DataEnd));
     }
     return n;
 }

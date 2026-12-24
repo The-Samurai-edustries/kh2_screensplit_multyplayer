@@ -18,6 +18,7 @@
 // old way.
 #include "modules.h"
 #include "game.h"
+#include "cache.h"
 #include <intrin.h>
 #include <cstdio>
 #include <cstdlib>
@@ -27,7 +28,6 @@ using namespace kc;
 namespace forms {
 
 static const uintptr_t kFileList = 0x1429f33c8;     // first file entry; next = handle at +0x70
-static const uintptr_t kPoolStart = 0x140bf33c0;
 static const uintptr_t kPoolLimit = 0x140749740;
 static const uintptr_t kSoraRoom = 0x1429fb430;
 static const uintptr_t kFormRoomSize = 0x1429fb43c, kRoom5100Size = 0x1429fb440;
@@ -67,6 +67,9 @@ static uint64_t g_nowKey;
 static int32_t g_loggedLeast;
 static ULONGLONG g_savedAt;
 
+static uintptr_t PoolStart() { return filecache::Start(VA(0x140000000)); }     // the loader can have moved it (cache.h)
+static unsigned PoolMb() { return (unsigned)(filecache::Bytes(VA(0x140000000)) >> 20); }
+
 static uint64_t ZoneKey() {     // world, room, map, battle, event (the door only changes where Sora starts)
     const uint8_t* n = &Global<uint8_t>(kNow);
     uint16_t prog[3];
@@ -77,7 +80,11 @@ static uint64_t ZoneKey() {     // world, room, map, battle, event (the door onl
 static void MemoryFilePath(char* path) {
     GetModuleFileNameA(nullptr, path, MAX_PATH);
     char* slash = strrchr(path, '\\');
-    if (slash) strcpy_s(slash + 1, MAX_PATH - (slash + 1 - path), "kh2coop_memory.txt");
+    if (!slash) return;
+    // What was measured only counts for the size it was measured with, so every size has a file of its own.
+    size_t left = MAX_PATH - (slash + 1 - path);
+    if (PoolMb() == 30) strcpy_s(slash + 1, left, "kh2coop_memory.txt");
+    else sprintf_s(slash + 1, left, "kh2coop_memory_%u.txt", PoolMb());
 }
 
 static Area* FindArea(uint64_t key, bool add) {
@@ -99,12 +106,12 @@ static void ReadMemoryFile() {
         unsigned w, r, m, b, e, visits;
         int kb;
         if (line[0] == '#' || sscanf_s(line, "%u %u %u %u %u %d %u", &w, &r, &m, &b, &e, &kb, &visits) != 7) continue;
-        if (w > 0xff || r > 0xff || m > 0xffff || b > 0xffff || e > 0xffff || kb > 0x10000 || kb < -0x10000) continue;
+        if (w > 0xff || r > 0xff || m > 0xffff || b > 0xffff || e > 0xffff || kb > 0x40000 || kb < -0x40000) continue;
         Area* a = FindArea((uint64_t)w << 56 | (uint64_t)r << 48 | (uint64_t)m << 32 | (uint64_t)b << 16 | e, true);
         if (a) { a->least = kb * 1024; a->visits = visits; }
     }
     fclose(f);
-    Log("formas: memoria medida en %d zonas (kh2coop_memory.txt)", g_areaCount);
+    Log("formas: memoria medida en %d zonas (%s)", g_areaCount, strrchr(path, '\\') + 1);
 }
 
 static void WriteMemoryFile() {
@@ -128,7 +135,7 @@ static void WriteMemoryFile() {
 
 struct Usage { uintptr_t end, top; bool form, any; int files; };
 static Usage Measure() {        // the way the game does it (0x14039dab0), plus the fixed rooms
-    Usage u = {VA(kPoolStart), Global<uintptr_t>(kPoolLimit), false, false, 0};
+    Usage u = {PoolStart(), Global<uintptr_t>(kPoolLimit), false, false, 0};
     uintptr_t formRoom = 0, room5100 = 0;
     int n = 0;
     for (uintptr_t e = First(); e && n < 4000; e = Next(e), n++) {
@@ -175,10 +182,10 @@ static void Sample(const char* when) {
     if (g_loggedLeast == INT32_MAX || f < g_loggedLeast - 0x20000) {
         g_loggedLeast = f;
         const uint8_t* n = &Global<uint8_t>(kNow);
-        Log("formas: zona %u/%u programas %u/%u/%u: libres %d KB (minimo %d KB), %d archivos, tope %u KB, eventos %u KB, sitio de Sora +%u KB [%s]",
+        Log("formas: zona %u/%u programas %u/%u/%u: libres %d KB (minimo %d KB), %d archivos, tope %u KB, eventos %u KB, sitio de Sora +%u KB, ventanas %d/64 [%s]",
             n[0], n[1], (unsigned)(key >> 32 & 0xffff), (unsigned)(key >> 16 & 0xffff), (unsigned)(key & 0xffff), f / 1024, a->least / 1024, u.files,
-            (unsigned)((Global<uintptr_t>(kPoolLimit) - VA(kPoolStart)) >> 10), (unsigned)((Global<uintptr_t>(kPoolLimit) - u.top) >> 10),
-            (unsigned)((Global<uint32_t>(kSoraRoom) - Persist().soraRoom) >> 10), when);
+            (unsigned)((Global<uintptr_t>(kPoolLimit) - PoolStart()) >> 10), (unsigned)((Global<uintptr_t>(kPoolLimit) - u.top) >> 10),
+            (unsigned)((Global<uint32_t>(kSoraRoom) - Persist().soraRoom) >> 10), filecache::WindowsUsed(VA(0x140000000)), when);
     }
 }
 

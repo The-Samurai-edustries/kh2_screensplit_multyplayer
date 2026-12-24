@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <share.h>
+#include "cache.h"
 
 static FILE* g_log;
 static CRITICAL_SECTION g_logLock;
@@ -88,6 +89,20 @@ static DWORD WINAPI WatchThread(LPVOID) {
     }
 }
 
+// [coop] cache_mb: runs before the game's own code (this DLL is one of the exe's normal imports). Whatever goes wrong,
+// the game keeps its own block and the mod starts as always.
+static void BiggerCache() {
+    char ini[MAX_PATH];
+    sprintf_s(ini, "%s\\kh2coop.ini", g_gameDir);
+    int mb = GetPrivateProfileIntA("coop", "cache_mb", 0, ini);
+    if (!mb) return;
+    uintptr_t base = (uintptr_t)GetModuleHandleW(nullptr);
+    if (const char* why = filecache::Move(base, mb))
+        LoaderLog("[loader] cache_mb=%d not used: %s. The game keeps its own 30 MB", mb, why);
+    else
+        LoaderLog("[loader] file memory: %u MB at %p (the game's own: 30 MB)", (unsigned)(filecache::Bytes(base) >> 20), (void*)filecache::Start(base));
+}
+
 BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(mod);
@@ -105,6 +120,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID) {
             fclose(f);
         }
         LoaderLog("[loader] KH2-Coop loader, core = %s", g_corePath);
+        BiggerCache();
         CreateThread(nullptr, 0, WatchThread, nullptr, 0, nullptr);
     }
     return TRUE;
