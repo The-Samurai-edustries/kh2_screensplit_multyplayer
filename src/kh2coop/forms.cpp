@@ -15,7 +15,7 @@
 //
 // Whether it fits is measured, not assumed: an area gets the larger room only after a visit has shown enough free
 // memory there (same world, room and program numbers), kept in kh2coop_memory.txt. Elsewhere player 2's forms work the
-// old way.
+// old way. With a bigger file memory (cache_mb) an area doesn't need that first visit: see Unmeasured.
 #include "modules.h"
 #include "game.h"
 #include "cache.h"
@@ -280,6 +280,14 @@ static void DropOwn() {
 // ---------------------------------------------------------------- the larger room
 bool OwnRoom() { return g_cfg.bothForms >= 3 && g_granted && ZoneKey() == g_grantedKey; }
 
+// What an area that was never measured has free at least. The game's own files fit in its own 30 MB (with the same pieces
+// taken at startup), so everything above that is free; player 1's form room is taken off, because it counts as in use
+// here and an area where nobody can Drive may not have had space for it. 0 = can't tell, with the game's own block.
+static int32_t Unmeasured() {
+    int extra = (int)PoolMb() - 30;
+    return extra > 0 ? (extra << 20) - (int32_t)Global<uint32_t>(kFormRoomSize) : 0;
+}
+
 static uint32_t Grant(uint32_t outfitRoom) {
     uint32_t need = 0;
     for (int form = 1; form < 7; form++) {
@@ -290,22 +298,25 @@ static uint32_t Grant(uint32_t outfitRoom) {
     need = (need + kKeybladeSlack + 0x7fff) & ~0x7fffu;
     const Area* a = FindArea(ZoneKey(), false);
     const uint8_t* n = &Global<uint8_t>(kNow);
-    if (!a || a->least == INT32_MAX) {
+    const bool measured = a && a->least != INT32_MAX;
+    const int32_t least = measured ? a->least : Unmeasured();
+    if (!measured && least <= 0) {
         Log("formas: zona %u/%u sin medir todavia, P2 sin sitio propio (hacen falta %u KB)", n[0], n[1], need >> 10);
         return 0;
     }
-    if ((int64_t)a->least < (int64_t)outfitRoom + need + kMargin) {
-        Log("formas: zona %u/%u con %d KB libres, no caben %u KB mas", n[0], n[1], a->least / 1024, (outfitRoom + need + kMargin) >> 10);
+    if ((int64_t)least < (int64_t)outfitRoom + need + kMargin) {
+        Log("formas: zona %u/%u con %d KB libres, no caben %u KB mas", n[0], n[1], least / 1024, (outfitRoom + need + kMargin) >> 10);
         return 0;
     }
     g_grantedKey = ZoneKey();
-    Log("formas: zona %u/%u con %d KB libres, sitio propio para P2: %u KB", n[0], n[1], a->least / 1024, need >> 10);
+    Log("formas: zona %u/%u con %d KB libres%s, sitio propio para P2: %u KB", n[0], n[1], least / 1024, measured ? "" : " como minimo (sin medir todavia)", need >> 10);
     return need;
 }
 
 uint32_t ZoneRoom(uint32_t outfitRoom, bool coop) {
     g_granted = 0;
-    if (g_cfg.bothForms < 2 || !coop) return 0;
+    // With space to spare also before player 2 joins, or a form in the area it joins in would take player 1's room.
+    if (g_cfg.bothForms < 2 || !coop && (g_cfg.bothForms < 3 || Unmeasured() <= 0)) return 0;
     return g_granted = Grant(outfitRoom);
 }
 
