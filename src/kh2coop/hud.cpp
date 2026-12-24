@@ -48,6 +48,25 @@ static void SetGaugeOffsetX(uintptr_t gauge, int x) { Field<int32_t>(gauge, kRoo
 
 static bool IsPlayerGauge(uintptr_t o) { return o && Field<uintptr_t>(o, 0) == VA(kGaugePlayerVt); }
 
+// Shows the Sora player 2 has now, with its face. The face is a picture inside that Sora's own file (+0x928, <model>.a.us), and the
+// pieces point straight into it. The game loads it again on every rebind (bit 0's handler, 0x140180900); player 2's gauge only
+// changed the Sora. An area entered in a form, a revert, and the next form's files were loaded over the picture still being
+// drawn (crash of 2026-12-23 22:53, 0x1401978a6).
+static uintptr_t g_faceFile;
+static void BindGauge2(uintptr_t p2) {
+    uintptr_t& bound = Field<uintptr_t>(g_gauge2, 0x40);
+    uintptr_t file = p2 ? Field<uintptr_t>(p2, 0x928) : 0;
+    if (bound == p2 && g_faceFile == file) return;
+    bound = p2;
+    g_faceFile = file;
+    if (!p2) return;                                  // no player: the gauge does not update or draw
+    Field<int32_t>(g_gauge2, 0x2c) = Field<int32_t>(g_gauge2, 0x30) = *Field<int32_t*>(p2, kh2::obj::Status);
+    Field<uint64_t>(g_gauge2, 0x45d4) = 0xffff;       // cached drive bars / form level (as Init leaves them)
+    g_p2Flags |= 0x1e;                                // everything changed
+    GameFn<void (*)(uintptr_t)>(0x14017ec50)(g_gauge2);                                                            // normal, hurt, ... (+0x20)
+    GameFn<void (*)(uintptr_t, uintptr_t, int)>(0x14017eb30)(g_gauge2 + 0x50, p2, Field<int32_t>(g_gauge2, 0x20));  // the face
+}
+
 static void* HudAlloc(size_t size) {
     uintptr_t alloc = Field<uintptr_t>(Global<uintptr_t>(kHudManager), 0x28);
     auto fn = *reinterpret_cast<void* (**)(uintptr_t, size_t, int)>(Field<uintptr_t>(alloc, 0) + 8);
@@ -63,6 +82,7 @@ static void CreateGauge2(uintptr_t p2) {
     UseP2Index(g);
     g_p2Flags = 0x1e;
     g_gauge2 = g;
+    g_faceFile = Field<uintptr_t>(p2, 0x928);
     Log("HUD P2: indicador creado en %llx", Rel(g));
 }
 
@@ -144,7 +164,7 @@ static void h_Hud2DTask(intptr_t task) {
     uintptr_t p1 = kh2::Player(), p2 = party::P2Sora();
     if (o && o == Global<uintptr_t>(kPlayerGauge) && p1 && p2 && Field<uintptr_t>(o, 0x40) == p2)
         Field<uintptr_t>(o, 0x40) = p1;
-    if (o && o == g_gauge2 && Field<uintptr_t>(o, 0x40) != p2) Field<uintptr_t>(o, 0x40) = p2;   // never a stale Sora
+    if (g_gauge2 && o >= g_gauge2 && o < g_gauge2 + kGaugeSize) BindGauge2(p2);   // never a stale Sora or face
     // Player 2 left in this area: the gauge stops updating, but its pieces are 2D objects of their own that went on being
     // drawn as they last were (seen in .33). Skipped here, they are not put in the frame's draw chain.
     if (!p2 && g_gauge2 && o > g_gauge2 && o < g_gauge2 + kGaugeSize) return;
@@ -196,15 +216,7 @@ void Frame() {
     // without a second Sora the gauge is hidden (Obj2D flag 2, as a group hide does), shown again on bind
     if (p2) Field<uint32_t>(g_gauge2, 0x10) &= ~2u;
     else Field<uint32_t>(g_gauge2, 0x10) |= 2u;
-    uintptr_t& bound = Field<uintptr_t>(g_gauge2, 0x40);
-    if (bound != p2) {   // bind / unbind player 2 (no player: the gauge does not update or draw)
-        bound = p2;
-        if (p2) {
-            Field<int32_t>(g_gauge2, 0x2c) = Field<int32_t>(g_gauge2, 0x30) = *Field<int32_t*>(p2, kh2::obj::Status);
-            Field<uint64_t>(g_gauge2, 0x45d4) = 0xffff;   // cached drive bars / form level (as Init leaves them)
-            g_p2Flags |= 0x1e;                            // everything changed
-        }
-    }
+    BindGauge2(p2);
 }
 
 // E-Dustries: low-HP danger beep. Every gauge (both Soras' too) starts it through DangerBeepStart (0x1401dcc60:
@@ -238,7 +250,8 @@ bool Install() {
         && Hook("DangerBeepStart", 0x1401dcc60, "4883ec384533c0c605d2b38f000141b9", (void*)h_DangerBeepStart,
                 (void**)&o_DangerBeepStart)
         && CheckBytes(0x14016b6f0, "48895c240848896c2410488974241848")    // GAUGE_PLAYER constructor
-        && CheckBytes(0x14017f270, "48895c24105556574154415541564157");   // GAUGE_PLAYER Init
+        && CheckBytes(0x14017f270, "48895c24105556574154415541564157")   // GAUGE_PLAYER Init
+        && CheckBytes(0x14017ec50, "40534883ec208b4120488bd989412448") && CheckBytes(0x14017eb30, "48895c24084889742410574883ec2041");
 }
 
 }  // namespace hud
