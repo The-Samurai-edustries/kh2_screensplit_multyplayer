@@ -67,6 +67,21 @@ static void BindGauge2(uintptr_t p2) {
     GameFn<void (*)(uintptr_t, uintptr_t, int)>(0x14017eb30)(g_gauge2 + 0x50, p2, Field<int32_t>(g_gauge2, 0x20));  // the face
 }
 
+void Rebind() { if (g_gauge2) BindGauge2(party::P2Sora()); }
+
+uintptr_t PieceIn(uintptr_t lo, uintptr_t hi, uintptr_t& at) {
+    uintptr_t mgr = Global<uintptr_t>(kHudManager);
+    int n = 0;
+    for (uintptr_t o = mgr ? Field<uintptr_t>(mgr, 8) : 0; o && n < 2000; o = kh2::HandleToPtr(Field<uint32_t>(o, 8)), n++) {
+        if (!party::P2Sora() && g_gauge2 && o >= g_gauge2 && o < g_gauge2 + kGaugeSize) continue;   // not drawn
+        for (int i = 0x10; i < 0x200; i += 8) {      // a piece is 0x1f8 bytes or a little more
+            uintptr_t v = Field<uintptr_t>(o, i);
+            if (v >= lo && v < hi) { at = i; return o; }
+        }
+    }
+    return 0;
+}
+
 static void* HudAlloc(size_t size) {
     uintptr_t alloc = Field<uintptr_t>(Global<uintptr_t>(kHudManager), 0x28);
     auto fn = *reinterpret_cast<void* (**)(uintptr_t, size_t, int)>(Field<uintptr_t>(alloc, 0) + 8);

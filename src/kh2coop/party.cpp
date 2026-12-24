@@ -124,7 +124,8 @@ static uint32_t P2LookId(uint32_t soraId) {
 // ever requested by a zone load, before the zone's objects exist.
 static bool ResLoaded(const char* name) {
     uintptr_t e = GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0)(name, -1);
-    return e && Field<uint8_t>(e, 1) == 3 && Field<uintptr_t>(e, 0x58) != 0;
+    // Priority 10000 and up: left over from the last area, the game may load something over it at any time.
+    return e && Field<uint8_t>(e, 1) == 3 && Field<uintptr_t>(e, 0x58) != 0 && Field<int32_t>(e, 0x48) < 10000;
 }
 
 // Loaded, also right after the game asked for it again (0x14039e000 puts a loaded file's state back to 0 until the next
@@ -161,7 +162,14 @@ static bool OutfitResident(uint32_t id) {
     if (!ObjModelResident(id)) return false;
     uintptr_t objentry = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(id);
     uint32_t weapon = GameFn<uint32_t (*)(uintptr_t, int)>(0x1403e0cc0)(objentry, 0);
-    return !weapon || ObjModelResident(weapon);
+    if (weapon && !ObjModelResident(weapon)) return false;
+    // The normal look: its Keyblade can also be in memory only for a form (player 1 changed the Keyblade while player 2 was out).
+    // That copy goes with the next form, and a Keyblade of the normal look isn't found there at all (crash in 0x14039cc40).
+    if (!weapon || id != P2LookId(kSoraLooks[0][0])) return true;
+    uintptr_t w = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(weapon);
+    char name[96] = {};
+    const char* model = w ? GameFn<const char* (*)(uintptr_t, char*)>(0x1403e0b50)(w, name) : nullptr;
+    return model && forms::InBaseOutfit(model);
 }
 
 static bool g_inObjPreload = false;   // resolving a party slot for a preload (the outfit is requested, not spawned)
@@ -265,13 +273,18 @@ static ObjPreloadFn o_ObjPreload;
 static const uintptr_t kSoraRoom = 0x1429fb430;
 static const uint32_t kOutfitRoom = 0x150000;
 
+static const uint32_t kSecondKeyblade = 0xA0000;    // largest: 60 + 170 KB, its form's animations 122 + 102 KB
 static void SetSoraRoom(bool outfit) {
     Persistent& ps = Persist();
     uint32_t now = Global<uint32_t>(kSoraRoom);
     if (!now) return;   // the game has not set it yet
     if (now != ps.soraRoomSet) ps.soraRoom = now;   // the game's own value
     uint32_t want = ps.soraRoom + (outfit ? kOutfitRoom : 0);
-    want += forms::ZoneRoom(outfit ? kOutfitRoom : 0, g_coopMode);
+    // Without the outfit's room player 2 can still join in this area and take a form: a Keyblade swap then loads player 2's too,
+    // and it ended up on the form's files behind it. Room for that one, and only if it fits along with the form's.
+    uint32_t own = forms::ZoneRoom(outfit ? kOutfitRoom : kSecondKeyblade, g_coopMode);
+    if (own && !outfit) own += kSecondKeyblade;
+    want += own;
     ps.soraRoomSet = want;
     if (want == now) return;
     Global<uint32_t>(kSoraRoom) = want;
@@ -344,7 +357,8 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
 // and binds the new form Sora to the slot found here.
 
 static bool g_inP2FormCtor = false;   // constructing player 2's form Sora (Drive / Revert)
-bool P2Scope() { return g_inP2FormCtor || g_inP2Ctor || InP2Update(); }
+static bool g_inP2Weapon;      // a Keyblade of player 2 is being built on its own (swap, form room): its files, not player 1's
+bool P2Scope() { return g_inP2FormCtor || g_inP2Ctor || g_inP2Weapon || InP2Update(); }
 bool IsP2Object(uintptr_t o) { return g_inP2Ctor || (o && o == g_p2Sora && o != kh2::Player()); }
 uint32_t P2FormId(int form) {
     uint32_t id = GameFn<uint32_t (*)(int)>(0x140405190)(form) & 0xFFFF, look = P2LookId(id);
@@ -513,11 +527,11 @@ using ResAcquireFn = uintptr_t (*)(const char* name, int priority);
 static ResAcquireFn o_ResAcquire;
 static uintptr_t h_ResAcquire(const char* name, int priority) {
     uintptr_t address;
-    if (g_inP2FormCtor && priority == 2301 && name) {
+    if ((g_inP2FormCtor || g_inP2Ctor || g_inP2Weapon) && priority > 2300 && priority < 5100 && name) {     // nothing at that priority = a crash
         auto find = GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0);
         if (!find(name, priority)) {
             uintptr_t e = find(name, -1);
-            Log("p2_look: %s no esta en 2301, %s (%d)", name, e ? "se usa el de la forma" : "NO ESTA CARGADO", e ? Field<int32_t>(e, 0x48) : 0);
+            Log("p2_look: %s no esta en %d, %s (%d)", name, priority, e ? "se usa el de la forma" : "NO ESTA CARGADO", e ? Field<int32_t>(e, 0x48) : 0);
             if (e) priority = -1;
         }
     }
@@ -534,7 +548,7 @@ using WeaponSwapFn = void (*)(void* wait, int charId, int hand, int item);
 using WeaponLoadFn = void (*)(int kind, int hand, uint32_t objId, int priority, int x);
 static WeaponSwapFn o_WeaponSwap;
 static WeaponLoadFn o_WeaponLoad;
-static struct { bool active; uint32_t id[2]; int kind; } g_swap;   // object ids to load for player 2, per hand
+static struct { bool active, load; uint32_t id[2]; int kind; } g_swap;   // object ids to load for player 2, per hand
 
 static uintptr_t& WeaponOf(uintptr_t sora, int hand) { return Field<uintptr_t>(sora, 0xd60 + hand * 8); }
 static uint32_t ObjIdOf(uintptr_t obj) {
@@ -544,7 +558,7 @@ static uint32_t ObjIdOf(uintptr_t obj) {
 
 static void h_WeaponLoad(int kind, int hand, uint32_t objId, int priority, int x) {
     o_WeaponLoad(kind, hand, objId, priority, x);
-    if (!g_swap.active) return;
+    if (!g_swap.active || !g_swap.load) return;
     for (int h = 0; h < 2; h++)
         if (g_swap.id[h] && g_swap.id[h] != (objId & 0xFFFF)) o_WeaponLoad(g_swap.kind, h, g_swap.id[h], priority, x);
 }
@@ -558,6 +572,12 @@ static void h_WeaponSwap(void* wait, int charId, int hand, int item) {
     if (g_swapDepth > 0) g_swapDepth--;
 }
 
+static void BuildP2Weapon(uintptr_t p2, uint32_t id, int hand) {
+    g_inP2Weapon = true;
+    GameFn<void (*)(uintptr_t, uint32_t, int)>(0x1403d7c70)(p2, id, hand);
+    g_inP2Weapon = false;
+}
+
 static void WeaponSwapImpl(void* wait, int charId, int hand, int item) {
     uintptr_t p1 = kh2::Player(), p2 = P2Sora();
     uintptr_t entry = p2 ? kh2::HandleToPtr(Field<uint32_t>(p2, 8)) : 0;
@@ -569,10 +589,21 @@ static void WeaponSwapImpl(void* wait, int charId, int hand, int item) {
     int priority = old1 ? Field<int32_t>(old1, 0xc0c) : 2301 + hand;
     g_swap = {};
     g_swap.kind = Field<uint16_t>(entry, 0x4e);
+    if (Field<int32_t>(p2, 0xde0) > 0 && forms::OwnRoom()) {      // without a room of its own the form's animations are at 2301 too and go now
+        // In a form the game loads the Keyblade as for the normal look (0x1403d5ab6). With the form's kind, its animations came
+        // along at player 1's priority, player 1's next form used them, and they went with the next swap.
+        uintptr_t base = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(P2LookId(kSoraLooks[0][0]));
+        if (base) g_swap.kind = Field<uint16_t>(base, 0x4e);
+    }
+    // An area loaded without player 2 has no room for a second Keyblade, unless there is a form room: then player 1's model.
+    g_swap.load = forms::OwnRoom() || P2LookId(kSoraLooks[0][0]) == kSoraLooks[0][0] || ObjModelResident(P2LookId(kSoraLooks[0][0]));   // the body: its Keyblade is the new one already
     bool hidden[2] = {};
     for (int h = 0; h < 2; h++) {
         uintptr_t w = WeaponOf(p2, h);
-        if (!w || Field<int32_t>(w, 0xc0c) != priority) continue;   // its files stay
+        // A form's left Keyblade of the same model as the right one has files of its own, but the game reuses the model it built
+        // from the first copy (+0x7e0, +0x80): it stands on the files that go now.
+        if (!w || Field<int32_t>(w, 0xc0c) != priority && forms::PrioAt(Field<uintptr_t>(w, 0x7e0)) != priority
+               && forms::PrioAt(Field<uintptr_t>(w, 0x80)) != priority) continue;   // its files stay
         // The right hand holds the Keyblade just picked, in the outfit's version; another hand keeps its own.
         uint32_t id = h == 0 && hand == 0 ? GameFn<uint32_t (*)(int, int)>(0x1403ef8b0)(g_swap.kind, item) & 0xFFFF : 0;
         g_swap.id[h] = id ? id : ObjIdOf(w);
@@ -594,7 +625,7 @@ static void WeaponSwapImpl(void* wait, int charId, int hand, int item) {
             id = w1 ? ObjIdOf(w1) : 0;
             if (!id) continue;
         }
-        GameFn<void (*)(uintptr_t, uint32_t, int)>(0x1403d7c70)(p2, id, h);
+        BuildP2Weapon(p2, id, h);
         uintptr_t w = WeaponOf(p2, h);
         uintptr_t type = w ? kh2::HandleToPtr(Field<uint32_t>(w, 0)) : 0;
         // As the game does for player 1: a Keyblade that was out is shown again (type vtable +0x88).
@@ -638,6 +669,58 @@ static void h_TrapTexAnim(uintptr_t args) {
         }
     }
     o_TrapTexAnim(args);
+}
+
+// ---- Safety check before player 2's form files are loaded. The form room is used again and again in one area, and three crashes
+// (2026-12-23 22:00, 22:53 and in the test kit) were something still alive on the files of the form before. What is known to
+// happen is put right here; anything else is logged, and player 2 doesn't get the form.
+#define KH2COOP_ROOM_CHECK
+static int g_roomLeft;      // times something was found that should not be there, put right or not (for the tests)
+static uint32_t WordIn(uintptr_t o, size_t size, uintptr_t lo, uintptr_t hi) {
+    for (size_t i = 0x20; i < size; i += 8) { uintptr_t v = Field<uintptr_t>(o, i); if (v >= lo && v < hi) return (uint32_t)i; }
+    return 0;
+}
+
+bool ClearFormRoom(const char* when) {
+    uintptr_t lo, hi, p2 = P2Sora();
+    if (!p2 || !forms::RoomRange(lo, hi)) return true;
+    uintptr_t at = 0;
+    if (uintptr_t piece = hud::PieceIn(lo, hi, at)) {      // the gauge follows player 2 on every frame, so this is not expected
+        g_roomLeft++;
+        Log("sitio de formas (%s): AVISO, pieza 2D %llx +%x usaba un archivo de la forma anterior", when, Rel(piece), (uint32_t)at);
+        hud::Rebind();
+    }
+    // Two Keyblades of one model share what was built from the first copy, so the normal one can stand on a form's file.
+    for (int h = 0; h < 2; h++) {
+        uintptr_t w = WeaponOf(p2, h);
+        uint32_t off = w ? WordIn(w, 0xc10, lo, hi) : 0;
+        if (!off) continue;
+        if (WordIn(w + 0x900, 0x40, lo, hi)) g_roomLeft++;      // its own files are a form's: not that case, and not expected
+        uint32_t id = ObjIdOf(w);
+        bool hidden = GameFn<bool (*)(uintptr_t)>(0x1403ba840)(w);
+        GameFn<void (*)(uintptr_t)>(0x1403eff20)(w);
+        WeaponOf(p2, h) = 0;
+        if (Field<int32_t>(p2, 0xde0) == 0 && OutfitResident(Field<uint32_t>(kh2::HandleToPtr(Field<uint32_t>(p2, 8)), 0) & 0xffff)) {
+            BuildP2Weapon(p2, id, h);
+            w = WeaponOf(p2, h);
+            uintptr_t type = w ? kh2::HandleToPtr(Field<uint32_t>(w, 0)) : 0;
+            if (type && !hidden) reinterpret_cast<void (*)(uintptr_t, uintptr_t)>(Field<uintptr_t>(Field<uintptr_t>(type, 0), 0x88))(type, w);
+            if (w && WordIn(w, 0xc10, lo, hi)) { GameFn<void (*)(uintptr_t)>(0x1403eff20)(w); WeaponOf(p2, h) = 0; }   // still: none at all
+        }
+        if (!WeaponOf(p2, h)) g_roomLeft++;
+        Log("sitio de formas (%s): Llave Espada %d de P2 (%x) usaba +%x de la forma anterior, %s", when, h, id, off, WeaponOf(p2, h) ? "hecha de nuevo" : "quitada");
+    }
+    int left = 0, n = 0;
+    auto say = [&](const char* what, uintptr_t o, uint32_t off, uintptr_t v) {
+        if (left++ < 6) Log("sitio de formas (%s): AVISO, %s %llx +%x todavia usa %llx (prioridad %d, accion P2 %d)", when, what, Rel(o), off, Rel(v), forms::PrioAt(v), Field<int32_t>(p2, 0x180));
+    };
+    for (uintptr_t o = Global<uintptr_t>(kh2::ObjectListHead); o && n < 1000; o = kh2::HandleToPtr(Field<uint32_t>(o, 0xa90)), n++) {
+        if (Field<uint32_t>(o, 0x120) & 0x10080000) continue;       // on its way out
+        if (uint32_t off = WordIn(o, o == p2 ? 0xe00 : 0xac0, lo, hi)) say("objeto", o, off, Field<uintptr_t>(o, off));
+    }
+    if (uintptr_t piece = hud::PieceIn(lo, hi, at)) say("pieza 2D", piece, (uint32_t)at, Field<uintptr_t>(piece, at));
+    if (left) { g_roomLeft++; Log("sitio de formas (%s): %d cosas vivas, P2 sin forma por ahora", when, left); }
+    return !left;
 }
 
 static void* P2FormCtor(void* self, void* objentry, int form, uint64_t p4, void* pos, uint32_t yaw) {

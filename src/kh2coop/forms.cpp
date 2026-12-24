@@ -216,6 +216,11 @@ static uintptr_t FindP2(const char* name) {
     return e && Prio(e) >= 2300 && Prio(e) < kOwn ? e : FindOwn(name);
 }
 
+// A form's left Keyblade is looked up at exactly its priority, so the game always gives it a file of its own (5002 = 0x138a in
+// 0x14039e000), also when that Keyblade is already in memory. The same for player 2's: Valor with Star Seeker in both hands
+// (Star Seeker is Valor's own left one) crashed in 0x14039cc40.
+static bool NotLeft(int prio) { return prio < 10000 && prio != kOwn + 2; }
+
 static uintptr_t h_ResQueue(const char* name, int priority, uint64_t size) {
     if (g_collect.on) {         // only adding up what a form needs
         alignas(16) static uint8_t dummy[0x80];
@@ -226,7 +231,7 @@ static uintptr_t h_ResQueue(const char* name, int priority, uint64_t size) {
         g_collect.bytes += (bytes + 0x7f) & ~0x7full;
         return (uintptr_t)dummy;
     }
-    bool (*hidden)(int) = g_loadingOwn ? IsShared : IsOwn;
+    bool (*hidden)(int) = !g_loadingOwn ? IsOwn : priority == kOwn + 2 ? NotLeft : IsShared;
     int n = 0;
     bool clash = false;
     for (uintptr_t e = First(); e && n < 4000 && !clash; e = Next(e), n++) clash = hidden(Prio(e)) && !strcmp(Name(e), name);
@@ -245,7 +250,12 @@ static uintptr_t h_ResQueue(const char* name, int priority, uint64_t size) {
         return e;
     }
     // Priority 2301 makes the game add a second entry for a name it already has; it is then moved to where it belongs.
+    // The ones there are hidden from it meanwhile, or it would hand back the normal Soras' own (first letter of the name).
+    uintptr_t there[8];
+    int count = 0;
+    while (count < 8 && (there[count] = FindName(name, nullptr)) != 0) Field<char>(there[count++], 4) ^= 0x20;
     uintptr_t e = o_ResQueue(name, 2301, size);
+    for (int i = 0; i < count; i++) Field<char>(there[i], 4) ^= 0x20;
     if (e) {
         Unlink(e);
         Field<int32_t>(e, 0x48) = Field<int32_t>(e, 0x68) = priority;
@@ -284,6 +294,29 @@ static void DropOwn() {
 }
 
 // ---------------------------------------------------------------- the larger room
+int PrioAt(uintptr_t address) {          // priority of the loaded file at this address, -1 if there is none
+    int n = 0;
+    for (uintptr_t e = First(); address && e && n < 4000; e = Next(e), n++)
+        if (Prio(e) < 10000 && Addr(e) && address >= Addr(e) && address < Addr(e) + Size(e)) return Prio(e);
+    return -1;
+}
+
+bool RoomRange(uintptr_t& lo, uintptr_t& hi) {
+    uintptr_t start = 0;
+    int n = 0;
+    for (uintptr_t e = First(); e && n < 4000; e = Next(e), n++)
+        if (Prio(e) >= 2300 && Prio(e) < 2400 && Addr(e) && (!start || Addr(e) < start)) start = Addr(e);
+    if (!start || !g_granted) return false;
+    lo = start + Global<uint32_t>(kSoraRoom) - g_granted;
+    hi = lo + g_granted;
+    return true;
+}
+
+bool InBaseOutfit(const char* name) {     // loaded for the normal Soras of this area, not only for a form
+    uintptr_t e = FindName(name, IsOwn);
+    return e && Prio(e) >= 2300 && Prio(e) < kOwn;
+}
+
 bool OwnRoom() { return g_cfg.bothForms >= 3 && g_granted && ZoneKey() == g_grantedKey; }
 
 // What an area that was never measured has free at least. The game's own files fit in its own 30 MB (with the same pieces
@@ -393,6 +426,7 @@ using DemoteFn = void (*)(int priority);
 static DemoteFn o_Demote;
 static void h_Demote(int priority) {
     if (priority == 5000 && (uintptr_t)_ReturnAddress() == VA(0x14040d108) && P2CtxRunning() && g_p2CtxOwn) {
+        party::ClearFormRoom("al cargarla");
         DropOwn();
         return;
     }
@@ -428,6 +462,7 @@ static void h_FormRequest(uintptr_t sora, int form) {
     if (isP2 && form > 0 && form < 7 && OwnRoom()) {
         uint32_t id = party::P2FormId(form), size = id ? SetSize(id) : 0;
         own = size && size <= g_granted;
+        if (own && !party::ClearFormRoom("antes de pedirla")) return;     // no form now is better than a crash
         if (!own) Log("formas: la forma %d de P2 no cabe (%u KB de %u)", form, size >> 10, g_granted >> 10);
     }
     if (isP2 && form > 0 && !own && (Global<uint32_t>(kFormLock) & 1)) return;     // the shared room is taken
@@ -510,7 +545,26 @@ static bool HaveOwn() {
 }
 
 // ResAcquire with priority -1 takes the first file of that name. Player 2's copies are only for player 2.
+// A left Keyblade's model is asked for at exactly its priority, its textures (<model>.a.us) later once more by name alone: they come from
+// the same copy, not from the normal Soras' one, which goes away when player 1 changes the Keyblade.
+static uintptr_t SameCopy(const char* name, int priority) {
+    static char stem[64];
+    const char* dot = strrchr(name, '/');
+    size_t len = strcspn(dot ? dot : name, ".") + (dot ? dot - name : 0);
+    if (priority == kOwn + 2) { strncpy_s(stem, name, len < 63 ? len : 63); return 0; }
+    if (priority != -1) { stem[0] = 0; return 0; }      // another object's model
+    if (!stem[0] || strlen(stem) != len || strncmp(stem, name, len)) return 0;
+    for (uintptr_t e = First(); e; e = Next(e)) if (Prio(e) == kOwn + 2 && !strcmp(Name(e), name)) return e;
+    return 0;
+}
+
 bool Acquire(const char* name, int priority, bool p2, uintptr_t& address) {
+    if (name && p2 && g_cfg.bothForms >= 3)
+        if (uintptr_t e = SameCopy(name, priority)) {
+            Field<uint16_t>(e, 2)++;
+            address = Addr(e);
+            return true;
+        }
     if (g_cfg.bothForms < 2 || priority != -1 || !name || !HaveOwn()) return false;
     uintptr_t e = p2 && g_cfg.bothForms >= 3 ? FindP2(name) : FindName(name, IsOwn);
     if (!e || Prio(e) >= 10000) return false;

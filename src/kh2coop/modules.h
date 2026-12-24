@@ -41,6 +41,7 @@ namespace party {
 bool Install();
 void Frame();
 uintptr_t P2Sora();                 // live second YS::SORA, or 0
+bool ClearFormRoom(const char* when);   // nothing alive may stand on player 2's form room when the next form is loaded over it
 bool InP2Update();          // inside the second Sora's object update
 uintptr_t Updating();       // object whose update is running (diagnostics)
 bool P2Scope();             // building or updating player 2's Sora
@@ -55,7 +56,10 @@ bool Install();
 void Frame();
 void Shutdown();
 uint32_t ZoneRoom(uint32_t outfitRoom, bool coop);   // bytes to add to Sora's room for the zone being loaded
-bool OwnRoom();              // player 2's forms have a room of their own in this zone
+bool OwnRoom();
+bool InBaseOutfit(const char* name);
+int PrioAt(uintptr_t address);
+bool RoomRange(uintptr_t& lo, uintptr_t& hi);        // where player 2's form files go in this zone              // player 2's forms have a room of their own in this zone
 bool ZoneForm();                                     // zone load, player 2 in a form: true = loaded into its own room
 void ZoneRequested();                                // Sora's files of that zone have been asked for
 bool LoadForm(uint32_t objId);                       // form change task: true = loaded into player 2's own room
@@ -76,6 +80,8 @@ void Refresh();                     // re-validate / re-scan Goofy
 // ---------------------------------------------------------------- HUD (hud.cpp)
 namespace hud {
 bool Install();
+void Rebind();  // player 2's gauge shows the Sora it has now
+uintptr_t PieceIn(uintptr_t lo, uintptr_t hi, uintptr_t& at);   // a 2D piece of the HUD that points into this memory
 void Frame();   // player 2's gauge: create with the HUD, bind to the second Sora; split placement
 void Shutdown();
 }
