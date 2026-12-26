@@ -893,6 +893,32 @@ static void h_ScriptOffer(uintptr_t args) {
     player = p1;
 }
 
+// Attacks turn and glide to the player's lock-on target: two motion events (0x1403d4aa0, 0x1403d4b10: object, amount) take it from
+// g_Player's lock-on block (+0xdc8) whoever is attacking, so player 2 went for what player 1 was locked on to. The same steps
+// with player 2's own block. Everyone else as before.
+using AimFn = bool (*)(uintptr_t obj, float amount);
+static AimFn o_AimTurn, o_AimGlide;
+template <AimFn* O, uintptr_t kStep> static bool h_Aim(uintptr_t obj, float amount) {
+    if (!HasOwnMenu(obj)) return (*O)(obj, amount);
+    uintptr_t lock = Field<uintptr_t>(obj, 0xdc8);
+    if (!GameFn<char (*)(uintptr_t)>(0x1403ba720)(obj) || !lock) return false;
+    GameFn<void (*)(uintptr_t)>(0x1403dccd0)(lock);
+    return GameFn<bool (*)(uintptr_t, float, uintptr_t)>(kStep)(obj, amount, lock + 4);
+}
+
+// "Can a Limit be used now" (0x1403e75d0) asks whether g_Player is alive and not recharging MP. For player 2's menu that is player 2.
+using LimitReadyFn = bool (*)();
+static LimitReadyFn o_LimitReady;
+static bool h_LimitReady() {
+    uintptr_t p2 = P2Sora();
+    if (!cmdmenu::InP2Code() || !HasOwnMenu(p2)) return o_LimitReady();
+    uintptr_t& player = Global<uintptr_t>(kh2::PlayerPtr);
+    uintptr_t p1 = std::exchange(player, p2);
+    bool ready = o_LimitReady();
+    player = p1;
+    return ready;
+}
+
 // Diagnostics (2026-12-23): Sonic Rave and Ars Arcanum's repeated presses don't get through for player 2, Ragnarok's do.
 // Logs each step of player 2's Limit Form attacks (motions 211 to 247): the prompt on both menus (+0xb42), the command the
 // menu gave out (+8), the marks the follow-ups are checked against (+0x638, +0x18c) and whether a Limit runs.
@@ -923,6 +949,13 @@ using DriveReqFn = int (*)(uintptr_t cmd);
 using AbsorbFn = void (*)(int form);
 static DriveReqFn o_DriveRequirement;
 static AbsorbFn o_AbsorbParty;
+static int SlotMemberCharId(int slot);
+static bool MemberIsHere(int charId);
+// Player 2 stands in for Donald: he belongs to this area's party and is the one missing (a zone load with Donald in slot 1).
+static bool P2IsInForDonald() {
+    bool belongs = SlotMemberCharId(1) == 2 || SlotMemberCharId(2) == 2;
+    return belongs && !MemberIsHere(2) && MemberIsHere(3);
+}
 static int h_DriveRequirement(uintptr_t cmd) {
     bool drive = cmd && Field<uint16_t>(cmd, 2) == 4;
     if (drive && InP2Update()) return 0;
@@ -943,7 +976,7 @@ static int h_DriveRequirement(uintptr_t cmd) {
         }
         if (!GameFn<char (*)(uintptr_t)>(0x1403c38f0)(m)) result = 1;
     }
-    if (form == 2) return r;   // Wisdom needs Donald himself (player 2 stands in for Goofy only)
+    if (form == 2 && !P2IsInForDonald()) return r;   // Wisdom needs Donald himself, or player 2 in his place
     return result;
 }
 static void h_AbsorbParty(int form) {
@@ -1460,6 +1493,10 @@ bool Install() {
         && Hook("DriveRequirement", 0x1404005e0, "40535741564883ec300fb741026683f8", (void*)h_DriveRequirement, (void**)&o_DriveRequirement)
         && Hook("MotionEvent", 0x14040d810, "4053574883ec58488b05dab934004833", (void*)h_MotionEvent, (void**)&o_MotionEvent)
         && Hook("ScriptOffer", 0x140430010, "40534883ec50488b05db9132004833c4", (void*)h_ScriptOffer, (void**)&o_ScriptOffer)
+        && Hook("AimTurn", 0x1403d4aa0, "48895c2408574883ec30488b1d1fbb63", (void*)(AimFn)h_Aim<&o_AimTurn, 0x1403d3970>, (void**)&o_AimTurn)      // E-Dustries
+        && Hook("AimGlide", 0x1403d4b10, "48895c2408574883ec30488b1dafba63", (void*)(AimFn)h_Aim<&o_AimGlide, 0x1403d3a90>, (void**)&o_AimGlide)   // E-Dustries
+        && Hook("LimitReady", 0x1403e75d0, "40534883ec20488b1df38f6202488bcb", (void*)h_LimitReady, (void**)&o_LimitReady)                         // E-Dustries
+        && CheckBytes(0x1403dccd0, "8339017511488b4138488b9050010000") && CheckBytes(0x1403d3970, "48895c2408574881ec80000000f30f10") && CheckBytes(0x1403d3a90, "488bc448895808574881ec90000000f3")
         && Hook("AbsorbParty", 0x140400b20, "48895c24084889742410574883ec300f", (void*)h_AbsorbParty, (void**)&o_AbsorbParty)
         && Hook("ResAcquire", 0x14039cc40, "40534883ec20e895150000488bd84885", (void*)h_ResAcquire, (void**)&o_ResAcquire)   // E-Dustries
         && CheckBytes(0x1403e0cc0, "48895c2408574883ec206683794e0048")    // E-Dustries: weapon object id

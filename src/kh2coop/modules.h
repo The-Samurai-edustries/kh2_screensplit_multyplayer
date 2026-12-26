@@ -112,6 +112,8 @@ void Enter();                    // P2's HUD context on (nests)
 void Leave();
 void SetInP1Update(bool on);
 bool OwnsHudObject(uintptr_t o);
+bool Choosing();                 // player 2 has a submenu or the shortcuts open
+void PlaceRoot(uintptr_t o);     // the menu's root sprite, placed for the current screen (split or shared)
 bool InP2Code();                 // player 2's update or menu code is running
 int PoolOf(uintptr_t o);   // diagnostics
 }

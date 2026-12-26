@@ -45,7 +45,9 @@ struct Config {
     int  keyRepair   = VK_F7;   // re-bind globals for a P2 Sora that existed before a core reload
     bool secondSora  = true;    // player 2 plays a second Sora (false: player 2 controls Goofy)
     bool splitAuto   = false;   // E-Dustries: player 2 joining turns split screen on ([coop] split_auto=1)
-    int  p2MenuHide  = 1;       // E-Dustries: hide P2's command menu while the screen isn't split (0 off, 1, 2)
+    int  p2MenuHide  = 1;       // E-Dustries: hide P2's command menu while the screen isn't split (0 off, 1, 2; 3: shown while P2 is choosing)
+    int  p2MenuX     = 0;       // E-Dustries: p2_menu_hide=3: P2's menu, from the place of P1's (HUD units; negative y = higher)
+    int  p2MenuY     = -140;
     bool effectGuard = true;    // E-Dustries: dead-effect position guard (crash 2026-12-15 00:44)
     bool lowHpBeep   = false;   // E-Dustries: the low-HP danger beep ([coop] low_hp_beep=1 brings it back)
     int  p2GaugeX    = -230;    // E-Dustries: P2's HP gauge X offset (HUD units, 683 = screen width) while the screen is shared

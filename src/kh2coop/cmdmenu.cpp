@@ -192,8 +192,25 @@ static void h_DrawTeardown() {
     o_DrawTeardown();
 }
 
+// Where P2's menu goes: the right half in split screen; on a shared screen with p2_menu_hide=3, above P1's.
+static bool Floating() { return g_cfg.p2MenuHide == 3 && !split::Running(); }
 static void h_SetPos(uintptr_t sprite, int x, int y) {
-    o_SetPos(sprite, g_context ? x + kHalfScreen : x, y);
+    if (g_context) { bool f = Floating(); x += f ? g_cfg.p2MenuX : kHalfScreen; y += f ? g_cfg.p2MenuY : 0; }
+    o_SetPos(sprite, x, y);
+}
+
+// The entries get their place every frame, the root sprite (dk::COMMAND_DRAW +0x1a0, at 0x1c, 0x142) only when the menu is
+// made: splitting or joining the screen has to move it.
+static const uintptr_t kCommandDrawVt = 0x1405b1c28;
+void PlaceRoot(uintptr_t o) {
+    if (o && Field<uintptr_t>(o, 0) == VA(kCommandDrawVt)) h_SetPos(o + 0x1a0, 0x1c, 0x142);   // in P2's context
+}
+
+// The menu keeps a stack of open lists: base +0xaf0, pointer to the top one +0x9a8. A list's first word is its kind (5 = shortcuts).
+bool Choosing() {
+    if (!g_block || !Field<uintptr_t>(Fc2(), 0xc38)) return false;
+    uintptr_t fc = Fc2(), top = Field<uintptr_t>(fc, 0x9a8), root = Field<uintptr_t>(fc, 0xaf0);
+    return root && (top > fc + 0xaf0 || Field<int32_t>(root, 0) == 5);
 }
 
 #ifdef KH2COOP_DEBUG

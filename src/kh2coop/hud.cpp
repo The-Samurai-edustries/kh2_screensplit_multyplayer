@@ -53,18 +53,36 @@ static bool IsPlayerGauge(uintptr_t o) { return o && Field<uintptr_t>(o, 0) == V
 // changed the Sora. An area entered in a form, a revert, and the next form's files were loaded over the picture still being
 // drawn (crash of 2026-12-23 22:53, 0x1401978a6).
 static uintptr_t g_faceFile;
+// Drive or Form (status +0x1af: 1 Drive, 2 Form, 3, 4). The gauge changes that part's pictures (+0x3540 the word, +0x3740 the bar;
+// a sprite's picture is at +0x1d4) only in its own "player changed" step (0x140180964..0x140180aa7), which player 2's gauge
+// never gets: "FORM" stayed after a revert or a rejoin (seen 2026-12-24). The same steps, on player 2's Sora.
+static uint8_t g_kind;
+static uint8_t KindOf(uintptr_t p2) { uintptr_t st = p2 ? Field<uintptr_t>(p2, kh2::obj::Status) : 0; return st ? Field<uint8_t>(st, 0x1af) : 0; }
+static void GaugeKind() {
+    auto picture = GameFn<void (*)(uintptr_t, int)>(0x14016b270);
+    int now = Field<int32_t>(g_gauge2, 0x3714), want = GameFn<int (*)(uintptr_t)>(0x140180640)(g_gauge2);
+    if (g_kind == 0 || g_kind == 4 || now == want || now == (g_kind == 2 ? 0x32 : g_kind == 3 ? 0x8c : 0x15)) return;
+    if (g_kind == 2 || g_kind == 3) {
+        picture(g_gauge2 + 0x3540, want);
+        picture(g_gauge2 + 0x3740, GameFn<int (*)(uintptr_t)>(0x1401806b0)(g_gauge2));
+        Field<uint8_t>(g_gauge2, 0x45d7) = 1;   // the number too
+    } else GameFn<void (*)(uintptr_t)>(0x140180b00)(g_gauge2);
+}
 static void BindGauge2(uintptr_t p2) {
     uintptr_t& bound = Field<uintptr_t>(g_gauge2, 0x40);
     uintptr_t file = p2 ? Field<uintptr_t>(p2, 0x928) : 0;
-    if (bound == p2 && g_faceFile == file) return;
+    uint8_t kind = KindOf(p2);
+    if (bound == p2 && g_faceFile == file && g_kind == kind) return;
     bound = p2;
     g_faceFile = file;
+    g_kind = kind;
     if (!p2) return;                                  // no player: the gauge does not update or draw
     Field<int32_t>(g_gauge2, 0x2c) = Field<int32_t>(g_gauge2, 0x30) = *Field<int32_t*>(p2, kh2::obj::Status);
     Field<uint64_t>(g_gauge2, 0x45d4) = 0xffff;       // cached drive bars / form level (as Init leaves them)
     g_p2Flags |= 0x1e;                                // everything changed
     GameFn<void (*)(uintptr_t)>(0x14017ec50)(g_gauge2);                                                            // normal, hurt, ... (+0x20)
     GameFn<void (*)(uintptr_t, uintptr_t, int)>(0x14017eb30)(g_gauge2 + 0x50, p2, Field<int32_t>(g_gauge2, 0x20));  // the face
+    GaugeKind();
 }
 
 void Rebind() { if (g_gauge2) BindGauge2(party::P2Sora()); }
@@ -98,6 +116,7 @@ static void CreateGauge2(uintptr_t p2) {
     g_p2Flags = 0x1e;
     g_gauge2 = g;
     g_faceFile = Field<uintptr_t>(p2, 0x928);
+    g_kind = KindOf(p2);
     Log("HUD P2: indicador creado en %llx", Rel(g));
 }
 
@@ -189,7 +208,9 @@ static void h_Hud2DTask(intptr_t task) {
         //                  chain (task+0x18 = manager; +0x18 head, +0x20 tail, links = handle at obj+0xc),
         //                  which Hud2DTask appends it to after its update (0x140166801..0x14016684c).
         //  p2_menu_hide=2: the piece's task is skipped entirely (no update, no draw).
-        if (g_cfg.p2MenuHide && !split::Running()) {
+        //  p2_menu_hide=3: like 1, but drawn above player 1's while player 2 is in a submenu (Magic, Items, Drive, ...) or
+        //                  the shortcuts.
+        if (g_cfg.p2MenuHide && !split::Running() && !(g_cfg.p2MenuHide == 3 && cmdmenu::Choosing())) {
             if (g_cfg.p2MenuHide == 2) return;
             uintptr_t mgr = Field<uintptr_t>(task, 0x18);
             uintptr_t prevTail = Field<uintptr_t>(mgr, 0x20);
@@ -206,6 +227,7 @@ static void h_Hud2DTask(intptr_t task) {
             return;
         }
         cmdmenu::Enter();
+        cmdmenu::PlaceRoot(o);
         o_Hud2DTask(task);
         cmdmenu::Leave();
         return;
@@ -264,6 +286,9 @@ bool Install() {
         && Hook("HudDestroy", 0x14016c2b0, "40534883ec20488b0da30f950033db48", (void*)h_HudDestroy, (void**)&o_HudDestroy)
         && Hook("DangerBeepStart", 0x1401dcc60, "4883ec384533c0c605d2b38f000141b9", (void*)h_DangerBeepStart,
                 (void**)&o_DangerBeepStart)
+        && CheckBytes(0x14016b270, "40534883ec20488bd98991d401000048")    // sprite picture
+        && CheckBytes(0x140180640, "4883ec28488b41404885c0744e488b88") && CheckBytes(0x1401806b0, "488b41404885c07424488b80c0050000")
+        && CheckBytes(0x140180b00, "48895c240848896c2410488974241848")    // gauge back to Drive
         && CheckBytes(0x14016b6f0, "48895c240848896c2410488974241848")    // GAUGE_PLAYER constructor
         && CheckBytes(0x14017f270, "48895c24105556574154415541564157")   // GAUGE_PLAYER Init
         && CheckBytes(0x14017ec50, "40534883ec208b4120488bd989412448") && CheckBytes(0x14017eb30, "48895c24084889742410574883ec2041");
