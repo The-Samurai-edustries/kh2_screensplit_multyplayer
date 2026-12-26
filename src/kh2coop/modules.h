@@ -125,6 +125,13 @@ bool P2CureRunning();        // the script running now is the heal part of playe
 bool P2CureRecent();         // ... or it was in the last seconds
 }
 
+// ---------------------------------------------------------------- boss picker, a testing tool (boss.cpp)
+namespace boss {
+bool Install();
+void Frame();
+const uint8_t* Pads();   // a test's pretend controllers, or null: byte 0 = in use, from byte 4 two XINPUT_GAMEPAD
+}
+
 // ---------------------------------------------------------------- diagnostics (debug.cpp, debug builds only)
 namespace debugtools {
 bool Install();

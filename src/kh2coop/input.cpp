@@ -41,8 +41,17 @@ static int  g_p2Mask = 0;                    // XInput users that belong to play
 static int  g_p2User = -1;                   // the one we read player 2 from
 static bool g_rawRead = false;               // our own read through the input layer: no suppression
 
+// What the controllers say: the real ones, or a test's pretend ones (only a game the boss picker started has those).
+static DWORD Device(DWORD user, XState* st) {
+    const uint8_t* fake = boss::Pads();
+    if (!fake || !fake[0]) return o_XInputGetState(user, st);
+    if (user > 1) return ERROR_DEVICE_NOT_CONNECTED;
+    if (st) { st->packet = kc::g_frame; memcpy(&st->pad, fake + 4 + user * sizeof(XGamepad), sizeof(XGamepad)); }
+    return 0;
+}
+
 static DWORD WINAPI h_XInputGetState(DWORD user, XState* st) {
-    DWORD r = o_XInputGetState(user, st);
+    DWORD r = Device(user, st);
     if (r == 0 && st && !g_rawRead && user < 4 && (g_p2Mask >> user & 1)) memset(&st->pad, 0, sizeof(st->pad));
     return r;
 }
@@ -74,7 +83,7 @@ static void UpdateJoin() {
     static int holdFrames[4];
     XState st[4] = {};
     bool ok[4] = {};
-    for (int u = 0; u < 4; u++) ok[u] = o_XInputGetState(u, &st[u]) == 0;
+    for (int u = 0; u < 4; u++) ok[u] = Device(u, &st[u]) == 0;
 
     // Steam Input's virtual devices can drop out for a moment: read from another of player 2's users if one
     // still answers, and only treat the controller as gone after 2 s without any.
@@ -139,11 +148,21 @@ using InputUpdateFn = void (*)(uintptr_t dev);
 using GamePadReadFn = void (*)(uintptr_t gamepad, uint8_t* port);
 static InputUpdateFn o_InputUpdate;
 
+// A test's pretend controllers: Windows has no device for them, so the game has no GamePad object either. This stands in for one.
+static uintptr_t FakeGamePad(int user) {
+    static uint8_t gp[4][0x140];
+    *reinterpret_cast<int32_t*>(gp[user] + 0x10) = user;
+    memset(gp[user] + 0x50, 0xff, 0x18);   // button and stick map: the game's own defaults
+    return reinterpret_cast<uintptr_t>(gp[user]);
+}
+
 static void h_InputUpdate(uintptr_t dev) {
     o_InputUpdate(dev);
+    bool fake = boss::Pads() && boss::Pads()[0];
+    if (fake && Port(0)) GameFn<GamePadReadFn>(0x140134d10)(FakeGamePad(0), Port(0));
     uint8_t* p1 = Port(1);
     if (!p1 || Field<int32_t>(dev, 0x14) < 2) return;
-    uintptr_t gp = g_p2User >= 0 ? GamePadForUser(g_p2User) : 0;
+    uintptr_t gp = g_p2User < 0 ? 0 : fake ? FakeGamePad(g_p2User) : GamePadForUser(g_p2User);
     if (gp) {
         g_rawRead = true;
         GameFn<GamePadReadFn>(0x140134d10)(gp, p1);   // the layer's own XInput -> port conversion
@@ -179,7 +198,7 @@ void Frame() {
     float x = 0, y = 0, cx = 0, cy = 0;
     WORD buttons = 0;
     XState st{};
-    if (g_p2User >= 0 && o_XInputGetState(g_p2User, &st) == 0) {
+    if (g_p2User >= 0 && Device(g_p2User, &st) == 0) {
         x = Axis(st.pad.lx);
         y = Axis(st.pad.ly);
         cx = Axis(st.pad.rx);
