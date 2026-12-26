@@ -156,6 +156,29 @@ static uintptr_t FakeGamePad(int user) {
     return reinterpret_cast<uintptr_t>(gp[user]);
 }
 
+// Player 2 plays Riku against Final Xemnas. His moves in the green prompt (Dark Shield, Riku's half of the laser barrage) are on
+// player 1's Triangle: player 2's works too. While Riku has to save Sora the game steers him with player 1's controller: then it is
+// player 2's, and player 1's still works as well (the pause menu, or a player 2 who has put the controller down).
+static void RikuButtons(uint8_t* p0, const uint8_t* p1) {
+    constexpr uint16_t kTriangle = 0x1000, kStart = 0x0008, kSelect = 0x0001;
+    uint16_t &b0 = *reinterpret_cast<uint16_t*>(p0), b1 = *reinterpret_cast<const uint16_t*>(p1);
+    static bool last;
+    bool rescue = friendctl::Rescue();
+    if (rescue != last) Log(rescue ? "Riku salva a Sora: lo lleva el jugador 2" : "Riku: fin del rescate");
+    last = rescue;
+    if (!rescue) {
+        // Only player 1 starts a team Limit (Eternal Session, all of Sora's MP); once it runs, player 2 presses along.
+        // The prompt player 1 has now: menu +0xb42. The commands that start a team Limit all have kind 0x51 in the command list.
+        uint16_t offered = Global<uint16_t>(0x142a10620 + 0xb42);
+        uintptr_t cmd = offered ? GameFn<uintptr_t (*)(int)>(0x1403b68b0)(offered) : 0;
+        if (!cmd || Field<uint16_t>(cmd, 2) != 0x51) b0 |= b1 & kTriangle;
+        return;
+    }
+    b0 |= b1 & ~(kStart | kSelect);
+    for (int s = 2; s <= 4; s += 2)   // each stick: player 2's when it is pushed
+        if (abs(p1[s] - 0x80) > 0x20 || abs(p1[s + 1] - 0x80) > 0x20) { p0[s] = p1[s]; p0[s + 1] = p1[s + 1]; }
+}
+
 static void h_InputUpdate(uintptr_t dev) {
     o_InputUpdate(dev);
     bool fake = boss::Pads() && boss::Pads()[0];
@@ -167,6 +190,8 @@ static void h_InputUpdate(uintptr_t dev) {
         g_rawRead = true;
         GameFn<GamePadReadFn>(0x140134d10)(gp, p1);   // the layer's own XInput -> port conversion
         g_rawRead = false;
+        uint8_t* p0 = Port(0);
+        if (p0 && friendctl::RikuFight()) RikuButtons(p0, p1);
     } else {
         *reinterpret_cast<uint16_t*>(p1) = 0;          // no player 2: port 1 disconnected
         memset(p1 + 2, 0x80, 4);

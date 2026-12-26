@@ -53,6 +53,9 @@ static bool HudVisible() {
     return gauge && !(Flags(gauge) & (kDead | kGroupHidden | kHidden));
 }
 
+// Who player 2 is: the second Sora, or the party member they drive (Riku against Final Xemnas).
+static uintptr_t Player2() { return party::P2Sora() ? party::P2Sora() : friendctl::Controlled() ? friendctl::Goofy() : 0; }
+
 static void Hide() {
     if (g_obj) Flags(g_obj) |= kHidden;
     g_shown = false;
@@ -61,7 +64,7 @@ static void Hide() {
 // The marker's own update: runs where the game would project the reticle's world position.
 static void Update(uintptr_t spr) {
     if (Flags(spr) & kFrozen) return;   // as the original (the second mark stays frozen)
-    uintptr_t p2 = party::P2Sora();
+    uintptr_t p2 = Player2();
     Edge e = {false, 0, 0};
     if (p2 && !split::Running() && HudVisible()) {
         const float* pos = kh2::Pos(p2);
@@ -139,7 +142,7 @@ static bool InHud(uintptr_t mgr, uintptr_t obj) {
 void Frame() {
     uintptr_t pool = Global<uintptr_t>(kPool);
     if (g_obj && (pool != g_pool || !InHud(g_mgr, g_obj) || (Flags(g_obj) & kDead))) Forget();
-    uintptr_t p2 = g_cfg.p2Marker ? party::P2Sora() : 0;
+    uintptr_t p2 = g_cfg.p2Marker ? Player2() : 0;
     if (g_obj) {
         if (!p2 || split::Running() || !HudVisible()) Hide();
         return;

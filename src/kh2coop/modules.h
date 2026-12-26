@@ -72,7 +72,9 @@ bool Acquire(const char* name, int priority, bool p2, uintptr_t& address);   // 
 namespace friendctl {
 bool Install();
 void Frame();
-uintptr_t Goofy();                  // live Goofy (validated every frame), or 0
+bool RikuFight();                   // Final Xemnas: the fight needs Riku, so player 2 plays him instead of a second Sora
+bool Rescue();                      // Xemnas holds Sora: the game gives player 1's controller to Riku
+uintptr_t Goofy();                  // live Goofy, or Riku in RikuFight (validated every frame), or 0
 bool Controlled();                  // player 2 currently owns Goofy (AI off)
 void Refresh();                     // re-validate / re-scan Goofy
 }

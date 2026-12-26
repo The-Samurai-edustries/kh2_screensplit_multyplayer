@@ -1160,7 +1160,7 @@ static volatile bool g_shuttingDown = false;
 static volatile int g_shutdownFrame;   // E-Dustries: frame the unload started
 
 static void FollowJoin() {
-    bool want = input::Joined() && g_cfg.secondSora && !g_shuttingDown;
+    bool want = input::Joined() && g_cfg.secondSora && !g_shuttingDown && !friendctl::RikuFight();
     uintptr_t sora = P2Sora();
     if (!kh2::Player()) {   // no area loaded: applies when one loads
         g_coopMode = want;

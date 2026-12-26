@@ -52,6 +52,8 @@ static bool CanJump() {
 }
 
 static uintptr_t StatusOf(uintptr_t o) { return o ? Field<uintptr_t>(o, kh2::obj::Status) : 0; }
+// Player 2's character: the second Sora, or Riku against Final Xemnas.
+static uintptr_t P2() { return party::P2Sora() ? party::P2Sora() : input::Joined() && friendctl::RikuFight() ? friendctl::Goofy() : 0; }
 static void Refill(uintptr_t st) {
     if (!st || Field<int32_t>(st, 0) <= 0) return;
     Field<int32_t>(st, 0) = Field<int32_t>(st, 4);
@@ -72,7 +74,7 @@ template <class F> static void EachBoss(F f) {
 static void WriteStatus() {
     static char last[256];
     const Area& now = Global<Area>(kNow);
-    uintptr_t s1 = CanJump() ? StatusOf(kh2::Player()) : 0, s2 = s1 ? StatusOf(party::P2Sora()) : 0;
+    uintptr_t s1 = CanJump() ? StatusOf(kh2::Player()) : 0, s2 = s1 ? StatusOf(P2()) : 0;
     int hp = 0, top = 0;
     if (s1) EachBoss([&](uintptr_t st) { if (Field<int32_t>(st, 4) > top) { hp = Field<int32_t>(st, 0); top = Field<int32_t>(st, 4); } });
     char text[256];
@@ -92,7 +94,7 @@ void Frame() {
     if (g_frame % 10 == 0 && ReadOrder()) { g_pending = true; g_wait = 0; }
     if (g_pending && CanJump()) {
         const int* v = g_v;
-        uintptr_t s1 = StatusOf(kh2::Player()), s2 = StatusOf(party::P2Sora());
+        uintptr_t s1 = StatusOf(kh2::Player()), s2 = StatusOf(P2());
         g_god = v[8] != 0;
         if (v[9]) EachBoss([](uintptr_t st) { int low = Field<int32_t>(st, 4) / 20 + 1; if (Field<int32_t>(st, 0) > low) Field<int32_t>(st, 0) = low; });
         if (v[10]) { Refill(s1); Refill(s2); }
@@ -105,7 +107,7 @@ void Frame() {
         g_pending = false;
     }
     if (g_god && CanJump())
-        for (uintptr_t st : { StatusOf(kh2::Player()), StatusOf(party::P2Sora()) })
+        for (uintptr_t st : { StatusOf(kh2::Player()), friendctl::RikuFight() && !friendctl::Rescue() ? 0 : StatusOf(P2()) })   // Riku may be knocked out: Xemnas seems to wait for that before he grabs Sora
             if (st && Field<int32_t>(st, 0) > 0) Field<int32_t>(st, 0) = Field<int32_t>(st, 4);
     if (g_frame % 15 == 0) WriteStatus();
 }

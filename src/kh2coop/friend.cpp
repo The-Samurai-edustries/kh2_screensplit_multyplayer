@@ -16,12 +16,29 @@ static uintptr_t g_goofy = 0;
 static bool g_controlled = false;
 static WORD g_pending = 0;   // P2 buttons pressed and not yet acted on
 
-uintptr_t Goofy() { return kh2::IsLiveGoofy(g_goofy) ? g_goofy : 0; }
+// Final Xemnas (world 18 room 20, story and data): Riku takes part in the fight's scripted moments. With a second Sora in his
+// place Xemnas stood still at 1 HP for ever, waiting for him (2026-12-26). So player 2 plays Riku there.
+bool RikuFight() { return Global<uint8_t>(0x140717008) == 18 && Global<uint8_t>(0x140717009) == 20; }
+
+// Riku is the only party member in that room, so any living one is him.
+static bool IsMine(uintptr_t o) {
+    return kh2::IsLiveGoofy(o) || (RikuFight() && kh2::IsType(o, kh2::FriendType) && kh2::InObjectList(o) && !(Field<uint32_t>(o, 0x120) & 0x10080000));
+}
+uintptr_t Goofy() { return IsMine(g_goofy) ? g_goofy : 0; }
 bool Controlled() { return g_controlled; }
+
+// Xemnas holds Sora ("Hurry! Without your help, Sora is doomed!"): the game hides Sora (+0x120 bits 3 and 8), keeps him where Riku
+// is and steers Riku with player 1's controller. input.cpp gives that part to player 2; ours keeps its hands off him.
+bool Rescue() {
+    uintptr_t sora = RikuFight() ? kh2::Player() : 0, riku = sora ? Goofy() : 0;
+    if (!riku || (Field<uint32_t>(sora, 0x120) & 0x108) != 0x108) return false;
+    const float *a = kh2::Pos(sora), *b = kh2::Pos(riku);
+    return fabsf(a[0] - b[0]) < 1 && fabsf(a[1] - b[1]) < 1 && fabsf(a[2] - b[2]) < 1;
+}
 
 void Refresh() {
     static int lastScan = -1000;
-    if (kh2::IsLiveGoofy(g_goofy)) return;
+    if (IsMine(g_goofy)) return;
     if (g_frame - lastScan < 30) { g_goofy = 0; return; }   // rescan at most twice a second
     lastScan = g_frame;
     uintptr_t prev = g_goofy;
@@ -29,11 +46,16 @@ void Refresh() {
     int n = kh2::FindPoolObjects(kh2::FriendType, f, 4);
     g_goofy = 0;
     for (int i = 0; i < n; i++)
-        if (kh2::IsLiveGoofy(f[i])) { g_goofy = f[i]; break; }
-    if (g_goofy != prev) Log("P2 (Goofy) = %llx (%d amigos)", Rel(g_goofy), n);
+        if (IsMine(f[i])) { g_goofy = f[i]; break; }
+    if (g_goofy != prev) Log("P2 (%s) = %llx (%d amigos)", RikuFight() ? "Riku" : "Goofy", Rel(g_goofy), n);
 }
 
-static bool IsP2Goofy(intptr_t o) { return g_controlled && o && (uintptr_t)o == g_goofy; }
+// Knocked out (1 HP): his own routine has to run, it is what gets him up again after a while (in player 2's hands Riku lay there for ever).
+static bool IsP2Goofy(intptr_t o) {
+    if (!g_controlled || !o || (uintptr_t)o != g_goofy) return false;
+    const int32_t* status = Field<const int32_t*>(o, kh2::obj::Status);
+    return !status || status[0] > 1;
+}
 
 // Stick -> camera-relative move vector, speed scaled to the object's run speed.
 static void ApplyMove(uintptr_t o) {
@@ -112,14 +134,14 @@ void Frame() {
         return;
     }
     // Only when player 2 plays Goofy instead of a second Sora (second_sora = 0).
-    bool want = input::Joined() && !g_cfg.secondSora;   // player 2 joined (LB + RB) -> Goofy is theirs
+    bool want = input::Joined() && (!g_cfg.secondSora || RikuFight()) && !Rescue();   // player 2 joined (LB + RB) -> Goofy (or Riku) is theirs
 #ifdef KH2COOP_DEBUG
     want = want || (!g_cfg.secondSora && (p2.stickActive || g_controlled));   // keyboard stand-ins take Goofy too
 #endif
     if (want != g_controlled) {
         g_controlled = want;
         g_pending = 0;
-        Log(want ? "P2 toma el control de Goofy" : "P2 devuelve Goofy a la IA");
+        Log(want ? "P2 toma el control de %s" : "P2 devuelve %s al juego", RikuFight() ? "Riku" : "Goofy");
     }
     if (g_controlled) g_pending |= p2.pressed;
     if (g_controlled || split::Running() || split::Wanted()) Refresh();

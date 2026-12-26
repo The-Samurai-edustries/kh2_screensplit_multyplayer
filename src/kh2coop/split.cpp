@@ -319,7 +319,7 @@ void Frame() {
         UnshiftProjection(1);
         Log("tarea de doble camara perdida%s", g_active ? ", reiniciando" : "");
     }
-    bool target = party::P2Sora() || (!g_cfg.secondSora && friendctl::Goofy());
+    bool target = party::P2Sora() || ((!g_cfg.secondSora || friendctl::RikuFight()) && friendctl::Goofy());
     g_active = g_wanted && target;
     // Not during an engine event, and not over a crossfade or a dual-camera scene that is still up (E-Dustries).
     if (g_active && !g_running && !Global<uintptr_t>(kEventActive) && !Global<uintptr_t>(kh2::FadeTask) && !DualCamera()) {
