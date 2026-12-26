@@ -320,7 +320,19 @@ static void LoadBaseOutfit(uint32_t priority) {
     Log("p2_look: P2 en forma %d, aspecto base %x pedido para revertir", Persist().p2Form, lookId);
 }
 
+// A Drive form stays on from area to area, but not into another world: the game reverts player 1 on the way. Player 2 kept it, and
+// stood in the Pride Lands as a human (seen 2026-12-26). The new Sora and its gauge are built from this byte.
+static int g_formWorld = -1;   // where player 2 was last seen playing
+static void WatchFormWorld() { if (kh2::Player()) g_formWorld = Global<uint8_t>(0x140717008); }
+static void EndFormInNewWorld() {
+    int world = Global<uint8_t>(0x140717008);
+    if (!Persist().p2Form || g_formWorld < 0 || world == g_formWorld) return;
+    Log("P2: otro mundo (%d -> %d), la forma %d termina", g_formWorld, world, Persist().p2Form);
+    Persist().p2Form = 0;
+}
+
 static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
+    if (!kh2::Player()) EndFormInNewWorld();
     if ((id & 0xfffffff) == 0x237 && !kh2::IsLiveSora(kh2::Player())) {
         uint32_t baseId = GameFn<uint32_t (*)(int)>(0x140405190)(0) & 0xFFFF;
         SetSoraRoom(g_coopMode && P2LookId(baseId) != baseId);
@@ -906,6 +918,26 @@ template <AimFn* O, uintptr_t kStep> static bool h_Aim(uintptr_t obj, float amou
     return GameFn<bool (*)(uintptr_t, float, uintptr_t)>(kStep)(obj, amount, lock + 4);
 }
 
+// Script call "where is this character" (0x14042b7b0; argument: the address of {word, character handle}, result: the address of a position).
+// Goofy's shield throw (limit_goofy2) asks it about the shield on every follow-up press, also after the shield is gone and its memory
+// was given back: the handle is then rubbish and the game crashed (2026-12-26, player 2's Duo Raid). Then: whoever does the Limit.
+using WhereIsFn = void (*)(uint32_t*);
+static WhereIsFn o_WhereIs;
+static bool IsCharacter(uintptr_t o) {   // every character keeps its own handle at +4
+    return o >= 0x10000 && Readable((void*)o, 0x10) && kh2::HandleToPtr(Field<uint32_t>(o, 4)) == o;
+}
+static void h_WhereIs(uint32_t* arg) {
+    uintptr_t who = kh2::HandleToPtr(arg[0]);
+    if (who && Readable((void*)who, 8) && IsCharacter(kh2::HandleToPtr(Field<uint32_t>(who, 4)))) { o_WhereIs(arg); return; }
+    auto handle = GameFn<uint32_t (*)(uintptr_t)>(0x1404ad240);
+    uintptr_t limit = Global<uintptr_t>(0x142a24cc0);
+    bool owner = limit && IsCharacter(kh2::HandleToPtr(Field<uint32_t>(limit, 0xc)));
+    static int logged;
+    if (logged++ < 20) Log("guion: pregunta por un personaje que ya no existe (%x); se usa %s", arg[0], owner ? "quien hace el limite" : "la ultima posicion");
+    if (owner) { arg[0] = handle(limit + 8); o_WhereIs(arg); return; }
+    arg[0] = handle(VA(0x140756b48)); arg[1] = 0x52444140;   // "@ADR"
+}
+
 // "Can a Limit be used now" (0x1403e75d0) asks whether g_Player is alive and not recharging MP. For player 2's menu that is player 2.
 using LimitReadyFn = bool (*)();
 static LimitReadyFn o_LimitReady;
@@ -1464,6 +1496,7 @@ static int h_StatChangeM(uintptr_t self, uintptr_t obj, int amount, int index, b
 }
 
 void Frame() {
+    WatchFormWorld();
     LimitLog();
     HpWatchFrame();
     FindP2Sora();
@@ -1495,6 +1528,7 @@ bool Install() {
         && Hook("ScriptOffer", 0x140430010, "40534883ec50488b05db9132004833c4", (void*)h_ScriptOffer, (void**)&o_ScriptOffer)
         && Hook("AimTurn", 0x1403d4aa0, "48895c2408574883ec30488b1d1fbb63", (void*)(AimFn)h_Aim<&o_AimTurn, 0x1403d3970>, (void**)&o_AimTurn)      // E-Dustries
         && Hook("AimGlide", 0x1403d4b10, "48895c2408574883ec30488b1dafba63", (void*)(AimFn)h_Aim<&o_AimGlide, 0x1403d3a90>, (void**)&o_AimGlide)   // E-Dustries
+        && Hook("WhereIs", 0x14042b7b0, "40534883ec20488bd98b09e8b01a0800", (void*)h_WhereIs, (void**)&o_WhereIs)                               // E-Dustries
         && Hook("LimitReady", 0x1403e75d0, "40534883ec20488b1df38f6202488bcb", (void*)h_LimitReady, (void**)&o_LimitReady)                         // E-Dustries
         && CheckBytes(0x1403dccd0, "8339017511488b4138488b9050010000") && CheckBytes(0x1403d3970, "48895c2408574881ec80000000f30f10") && CheckBytes(0x1403d3a90, "488bc448895808574881ec90000000f3")
         && Hook("AbsorbParty", 0x140400b20, "48895c24084889742410574883ec300f", (void*)h_AbsorbParty, (void**)&o_AbsorbParty)

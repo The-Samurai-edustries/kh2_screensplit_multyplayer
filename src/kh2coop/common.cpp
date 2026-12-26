@@ -123,7 +123,7 @@ void LoadConfig() {
     g_cfg.splitAuto = GetPrivateProfileIntA("coop", "split_auto", 0, path) != 0;
     g_cfg.p2MenuHide = GetPrivateProfileIntA("coop", "p2_menu_hide", 1, path);
     g_cfg.p2MenuX = GetPrivateProfileIntA("coop", "p2_menu_x", 0, path);
-    g_cfg.p2MenuY = GetPrivateProfileIntA("coop", "p2_menu_y", -140, path);
+    g_cfg.p2MenuY = GetPrivateProfileIntA("coop", "p2_menu_y", -162, path);
     g_cfg.effectGuard = GetPrivateProfileIntA("coop", "effect_guard", 1, path) != 0;
     g_cfg.lowHpBeep = GetPrivateProfileIntA("coop", "low_hp_beep", 0, path) != 0;
     g_cfg.p2GaugeX = GetPrivateProfileIntA("coop", "p2_gauge_x", -230, path);
