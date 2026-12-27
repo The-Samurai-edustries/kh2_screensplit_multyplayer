@@ -18,9 +18,16 @@ static WORD g_pending = 0;   // P2 buttons pressed and not yet acted on
 
 // Final Xemnas (world 18 room 20, story and data): Riku takes part in the fight's scripted moments. With a second Sora in his
 // place Xemnas stood still at 1 HP for ever, waiting for him (2026-12-26). So player 2 plays Riku there.
-bool RikuFight() { return Global<uint8_t>(0x140717008) == 18 && Global<uint8_t>(0x140717009) == 20; }
+// Room 23, armoured Xemnas on his throne: Riku is there on the game's own account (P_EH000) and player 2 had nobody to play.
+bool RikuFight() {
+    const uint8_t world = Global<uint8_t>(0x140717008), room = Global<uint8_t>(0x140717009);
+    return world == 18 && (room == 20 || room == 23);
+}
 
-// Riku is the only party member in that room, so any living one is him.
+// Room 23 has no gravity: "jump continuously" is how Sora flies back up after Xemnas throws the two of them out.
+static bool Weightless() { return RikuFight() && Global<uint8_t>(0x140717009) == 23; }
+
+// Riku is the only party member in those rooms, so any living one is him.
 static bool IsMine(uintptr_t o) {
     return kh2::IsLiveGoofy(o) || (RikuFight() && kh2::IsType(o, kh2::FriendType) && kh2::InObjectList(o) && !(Field<uint32_t>(o, 0x120) & 0x10080000));
 }
@@ -80,11 +87,90 @@ static void ApplyMove(uintptr_t o) {
     mv[3] = mag * Field<float>(o, kh2::obj::RunSpeed);
 }
 
+// ---------------------------------------------------------------- Riku's attacks
+// A friend attacks in two steps: his AI puts one of his "attack cards" (0x80 bytes: +4 motion, +0x20 height for a jump attack,
+// 0 = on the ground) in obj+0xef8, then sends the Attack command with a target. Without a card the game plays motion 151, without
+// a target he swings at the air: that was player 2's Riku until .48 ("just a single slash", from a play test).
+// His own four cards use motions 151, 152 (ground) and 181, 182 (jump attacks, for enemies 160 or more above him).
+struct Card { int32_t id, motion; float a[6]; float jump; int32_t rest[23]; };
+static_assert(sizeof(Card) == 0x80, "attack card");
+static Card g_card;
+static WORD g_want = 0;        // the button waiting for the move in progress to let go
+static int g_wantFrames = 0, g_chain = 0, g_chainAge = 0;
+
+// Nearest living enemy or boss (objentry type 3 = boss, 4 = enemy).
+static uintptr_t NearestEnemy(uintptr_t me) {
+    uintptr_t best = 0;
+    float bestD = 1e18f;
+    int guard = 0;
+    for (uintptr_t o = Global<uintptr_t>(kh2::ObjectListHead); o && guard < 512; o = kh2::HandleToPtr(Field<uint32_t>(o, kh2::obj::ListNext)), guard++) {
+        const uintptr_t entry = kh2::HandleToPtr(Field<uint32_t>(o, 8));
+        const int32_t* status = Field<const int32_t*>(o, kh2::obj::Status);
+        if (!entry || !status || status[0] <= 0 || (Field<uint32_t>(o, 0x120) & 0x108)) continue;
+        const uint8_t type = Field<uint8_t>(entry, 4);
+        if (type != 3 && type != 4) continue;
+        const float *a = kh2::Pos(me), *b = kh2::Pos(o);
+        const float x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2], d = x * x + y * y + z * z;
+        if (d < bestD) { bestD = d; best = o; }
+    }
+    return best;
+}
+
+// The move in progress can be followed up: idle/run/recovery (0x1c), or his combo window (bit 10).
+static bool CanAct(uintptr_t o) { return (Field<uint32_t>(o, 0x18c) & 0x41c) != 0; }
+
+static bool Attack(uintptr_t o, int motion, float jump) {
+    uint8_t cmd[0x20] = {};
+    cmd[0] = 1;
+    if (uintptr_t enemy = NearestEnemy(o)) {
+        GameFn<void (*)(void*, uintptr_t, int)>(0x1403bee60)(cmd + 8, enemy, 0);
+        // what his AI works out for the jump: height to the target (Y points down), direction and distance on the ground
+        const float *a = kh2::Pos(o), *b = kh2::Pos(enemy);
+        const float x = b[0] - a[0], z = b[2] - a[2], d = sqrtf(x * x + z * z);
+        Field<float>(o, 0xe40) = b[1] - a[1];
+        if (d > 1) { Field<float>(o, 0xe54) = x / d; Field<float>(o, 0xe58) = 0; Field<float>(o, 0xe5c) = z / d; }
+        Field<float>(o, 0xe60) = d;
+    }
+    g_card = {};
+    g_card.id = 1;
+    g_card.motion = motion;
+    g_card.jump = jump;
+    void*& card = Field<void*>(o, 0xef8);
+    void* saved = card;
+    card = &g_card;
+    Field<uint32_t>(o, 0x120) |= 0x02000000;   // lets the combo window count (0x1403d6ca0); the game clears it again itself
+    const intptr_t ok = GameFn<intptr_t (*)(uintptr_t, void*)>(0x1403d6fc0)(o, cmd);
+    card = saved;
+    return ok != 0;
+}
+
+static void RikuButtons(uintptr_t o, WORD pr) {
+    if (pr & 0x1000) { g_want = 0x1000; g_wantFrames = 45; }   // Square = Dark Aura: still to do, see the .48 notes
+    if (g_chainAge > 0 && --g_chainAge == 0) g_chain = 0;
+    if (!g_want) return;
+    if (--g_wantFrames <= 0) { g_want = 0; return; }
+    if (!CanAct(o)) return;
+    int motion;
+    float jump = 0;
+    {
+        const uintptr_t enemy = NearestEnemy(o);
+        const bool high = enemy && kh2::Pos(enemy)[1] - kh2::Pos(o)[1] < -160;
+        motion = (high ? 181 : 151) + (g_chain & 1);
+        jump = high ? 1.0f : 0.0f;
+    }
+    if (!Attack(o, motion, jump)) return;
+    g_chain++;
+    g_chainAge = 120;
+    Log("Riku: motion %d, chain %d", motion, g_chain);
+    g_want = 0;
+}
+
 static void ApplyButtons(uintptr_t o) {
     WORD pr = g_pending;
     g_pending = 0;
-    if (pr & 0x1000) kh2::ExecCommand(o, 1);                      // A: Attack
-    if ((pr & 0x2000) && kh2::InIdleAction(o)) {                  // B: jump (only on the ground)
+    if (kh2::IsLiveGoofy(o)) { if (pr & 0x1000) kh2::ExecCommand(o, 1); }   // A: Attack
+    else RikuButtons(o, pr);
+    if ((pr & 0x2000) && (kh2::InIdleAction(o) || Weightless())) {   // B: jump (only on the ground, except in the throne room)
         ApplyMove(o);                                             // jump in the stick direction
         kh2::GroundJump(o);
     }
@@ -114,7 +200,16 @@ static void h_FriendAI(intptr_t o) {
     behaviour = saved;
 }
 
-static int h_FriendWarp(intptr_t o) { return IsP2Goofy(o) ? -1 : o_FriendWarp(o); }
+// Player 2 is not dragged along behind Sora, except in the throne room once Riku is really far off: the game's own Riku is
+// brought back up that way too, and on foot nobody gets back from down there.
+static bool FarBehind(uintptr_t o) {
+    uintptr_t sora = Weightless() ? kh2::Player() : 0;
+    if (!sora) return false;
+    const float *a = kh2::Pos(sora), *b = kh2::Pos(o);
+    float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+    return x * x + y * y + z * z > 6000.0f * 6000.0f;
+}
+static int h_FriendWarp(intptr_t o) { return IsP2Goofy(o) && !FarBehind(o) ? -1 : o_FriendWarp(o); }
 
 static void h_IdleUpdate(void* self, intptr_t o) {
     if (IsP2Goofy(o)) ApplyMove(o);
