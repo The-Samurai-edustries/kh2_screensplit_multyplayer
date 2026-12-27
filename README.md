@@ -62,6 +62,13 @@ looks like Sora.
 - A second Drive Form after entering an area in one.
 - The follow-up press in Goofy's shield throw team attack.
 
+## Boss Picker
+
+[![The Boss Picker window](docs/images/edustries/boss-picker.png)](boss-picker/README.md)
+
+Pick a boss from a list and you two are in the fight a few seconds later, with a rematch key, a refill, and faster bosses if you want to
+suffer. It copies your save first. **[How to use the Boss Picker](boss-picker/README.md)**
+
 ## Good to know
 
 - This is an alpha (version **0.47-edustries.48**), so save often.

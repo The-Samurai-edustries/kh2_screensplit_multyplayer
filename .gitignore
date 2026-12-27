@@ -30,3 +30,9 @@ research/snap_*.bin
 
 # release packages
 /dist/
+
+# --- boss picker: made while it runs ---
+boss-picker/backups/
+boss-picker/game-folder.txt
+boss-picker/turbo.txt
+boss-picker/turbo-state.json
