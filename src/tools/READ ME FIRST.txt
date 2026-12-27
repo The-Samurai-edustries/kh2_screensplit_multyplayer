@@ -1,0 +1,41 @@
+KH2 CO-OP, E-DUSTRIES BUILD
+Kingdom Hearts II Final Mix, two players, one screen.
+
+YOU NEED
+- Kingdom Hearts HD 1.5+2.5 ReMIX on Steam (not Epic).
+- Two controllers. PlayStation pads work through Steam Input:
+  in Steam, right-click the game > Properties > Controller > Enable Steam Input.
+
+INSTALL
+1. Close the game.
+2. In Steam, right-click the game > Manage > Browse local files.
+   You're in the right place if you see "KINGDOM HEARTS II FINAL MIX.exe".
+3. Copy the 3 files from "copy into the game folder" in there.
+   Already a dinput8.dll there? Then another mod uses that spot. Don't overwrite it.
+4. Start the game as usual.
+
+PLAY
+- Player 2 holds LB + RB (L1 + R1) for one second to join. The same to leave.
+- Player 2 appears where Donald and Goofy can be. No party in the area? They wait for the next one.
+- F8 splits the screen, F8 again for one screen.
+- It's an alpha. Save often.
+
+REMOVE
+Delete dinput8.dll and everything that starts with "kh2coop" from the game folder.
+Your saves stay as they are.
+
+ALSO IN HERE
+- boss-picker: pick any boss and fight it. Double-click "Boss Picker.bat" (needs Python 3).
+- player2-models: give player 2 their own model (needs OpenKH and Python 3).
+
+SOMETHING BROKE?
+Tell us, and add the file kh2coop.log from the game folder:
+https://github.com/The-Samurai-edustries/kh2_screensplit_multyplayer/issues
+(Please don't report this build to AlphaReisa.)
+
+WHO
+Original mod: AlphaReisa, https://github.com/AlphaReisa/kh2_screensplit_multyplayer
+This build: Samurai (E-Dustries), made with Claude (AI). Player 2 and bug finder: Shizue.
+Free software, GPL v3 (LICENSE.txt). Source code:
+https://github.com/The-Samurai-edustries/kh2_screensplit_multyplayer
+Fan-made. Kingdom Hearts belongs to Disney and Square Enix. No game files in here.

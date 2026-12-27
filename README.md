@@ -86,7 +86,14 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
 
 ## Get it
 
-This page has the source code. To build it:
+1. **[Download the latest version](https://github.com/The-Samurai-edustries/kh2_screensplit_multyplayer/releases/latest)** (`KH2-Co-op-....zip`) and unzip it.
+2. Close the game. Copy the 3 files from `copy into the game folder` next to `KINGDOM HEARTS II FINAL MIX.exe`
+   (Steam: right-click the game, *Manage*, *Browse local files*).
+3. Start the game. Player 2 holds **LB + RB** (L1 + R1) for one second to join.
+
+PlayStation controllers need Steam Input switched on for the game. To remove the mod, delete `dinput8.dll` and everything that starts with `kh2coop`.
+
+**Rather build it yourself?**
 
 ```bat
 git clone --recursive -b edustries https://github.com/The-Samurai-edustries/kh2_screensplit_multyplayer.git
