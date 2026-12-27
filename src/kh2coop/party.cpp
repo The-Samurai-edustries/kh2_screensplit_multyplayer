@@ -107,7 +107,14 @@ static const uint16_t kSoraLooks[5][7] = {
     {0x657, 0x66a, 0x66c, 0x66e, 0x670, 0x672, 0x961},   // Timeless River
 };
 
+// Sora's normal (not a Drive form) object id in this world.
+static uint32_t BaseId() { return GameFn<uint32_t (*)(int)>(0x140405190)(0) & 0xFFFF; }
+
 static uint32_t P2LookId(uint32_t soraId) {
+    if (looks::Any()) {             // player 2's own models, for every world (looks.cpp); p2_look is for borrowing one of Sora's
+        uint32_t own = looks::For(soraId);
+        return own ? own : soraId;
+    }
     int look = g_cfg.p2Look;
     if (look <= 0 || look > 4) return soraId;
     for (int form = 0; form < 7; form++)
@@ -165,7 +172,7 @@ static bool OutfitResident(uint32_t id) {
     if (weapon && !ObjModelResident(weapon)) return false;
     // The normal look: its Keyblade can also be in memory only for a form (player 1 changed the Keyblade while player 2 was out).
     // That copy goes with the next form, and a Keyblade of the normal look isn't found there at all (crash in 0x14039cc40).
-    if (!weapon || id != P2LookId(kSoraLooks[0][0])) return true;
+    if (!weapon || id != P2LookId(BaseId())) return true;
     uintptr_t w = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(weapon);
     char name[96] = {};
     const char* model = w ? GameFn<const char* (*)(uintptr_t, char*)>(0x1403e0b50)(w, name) : nullptr;
@@ -604,11 +611,11 @@ static void WeaponSwapImpl(void* wait, int charId, int hand, int item) {
     if (Field<int32_t>(p2, 0xde0) > 0 && forms::OwnRoom()) {      // without a room of its own the form's animations are at 2301 too and go now
         // In a form the game loads the Keyblade as for the normal look (0x1403d5ab6). With the form's kind, its animations came
         // along at player 1's priority, player 1's next form used them, and they went with the next swap.
-        uintptr_t base = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(P2LookId(kSoraLooks[0][0]));
+        uintptr_t base = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(P2LookId(BaseId()));
         if (base) g_swap.kind = Field<uint16_t>(base, 0x4e);
     }
     // An area loaded without player 2 has no room for a second Keyblade, unless there is a form room: then player 1's model.
-    g_swap.load = forms::OwnRoom() || P2LookId(kSoraLooks[0][0]) == kSoraLooks[0][0] || ObjModelResident(P2LookId(kSoraLooks[0][0]));   // the body: its Keyblade is the new one already
+    g_swap.load = forms::OwnRoom() || P2LookId(BaseId()) == BaseId() || ObjModelResident(P2LookId(BaseId()));   // the body: its Keyblade is the new one already
     bool hidden[2] = {};
     for (int h = 0; h < 2; h++) {
         uintptr_t w = WeaponOf(p2, h);
@@ -742,9 +749,9 @@ static void* P2FormCtor(void* self, void* objentry, int form, uint64_t p4, void*
     g_inP2FormCtor = true;
     // E-Dustries: reverting to the base form puts player 2's outfit back on, if its model is still resident
     // (a form change frees unreferenced models; otherwise player 2 reverts in the normal look until the next zone).
-    if (objentry && (Field<uint32_t>((uintptr_t)objentry, 0) & 0xffff) == kSoraLooks[0][0]) {
-        uint32_t lookId = P2LookId(kSoraLooks[0][0]);
-        if (lookId != kSoraLooks[0][0] && OutfitResident(lookId)) {
+    if (objentry && (Field<uint32_t>((uintptr_t)objentry, 0) & 0xffff) == BaseId()) {
+        uint32_t lookId = P2LookId(BaseId());
+        if (lookId != BaseId() && OutfitResident(lookId)) {
             uintptr_t e = GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(lookId);
             if (e) objentry = (void*)e;
         }

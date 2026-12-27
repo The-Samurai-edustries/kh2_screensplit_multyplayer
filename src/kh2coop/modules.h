@@ -50,6 +50,13 @@ uint32_t P2FormId(int form);      // object id of player 2's Sora in a form (wit
 void Shutdown();            // core unload: player 2 leaves (waits for the game thread)
 }
 
+// ---------------------------------------------------------------- player 2's own models (looks.cpp)
+namespace looks {
+bool Install();
+bool Any();                 // a mod brings P2_*.mdlx files
+uint32_t For(uint32_t id);  // player 2's own version of one of Sora's object ids, 0 = none
+}
+
 // ---------------------------------------------------------------- both players in Drive forms (forms.cpp)
 namespace forms {
 bool Install();

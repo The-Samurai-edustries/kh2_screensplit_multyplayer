@@ -7,7 +7,7 @@
 
 using namespace kc;
 
-#define KH2COOP_VERSION "0.47-edustries.48"
+#define KH2COOP_VERSION "0.47-edustries.49"
 
 using VoidFn = void (*)();
 static VoidFn o_RenderPrep;
@@ -42,6 +42,7 @@ extern "C" __declspec(dllexport) bool CoreInit(LogFn log) {
            && CheckBytes(0x1404ad240, "40534883ec20488bd94885c9750833c0")   // PtrToHandle
            && split::Install()
            && input::Install()
+           && looks::Install()
            && party::Install()
            && friendctl::Install()
            && hud::Install()

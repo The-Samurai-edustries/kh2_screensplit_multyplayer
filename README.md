@@ -50,6 +50,7 @@ looks like Sora.
 - Aims at their own target.
 - Limits, team Limits and their button presses work for player 2. So do reaction commands offered by player 2's own moves.
 - Both players can be in a Drive Form at the same time, where the game has enough memory for it.
+- **Player 2 can have a model of their own**, in every world and form, while player 1 stays Sora: [how to](player2-models/README.md).
 - Optional: one of Sora's world outfits for player 2 (`p2_look`), and a voice of their own (`p2_voice`).
 
 **The final boss (spoiler: Final Xemnas)**
@@ -71,15 +72,15 @@ suffer. It copies your save first. **[How to use the Boss Picker](boss-picker/RE
 
 ## Good to know
 
-- This is an alpha (version **0.47-edustries.48**), so save often.
+- This is an alpha (version **0.47-edustries.49**), so save often.
 - Player 2 has to sit out the fights where Sora is alone: Twilight Thorn, Axel, Jafar on the carpet, Sephiroth, Roxas,
   Luxord and Xemnas (the fight before the last one).
 - Riku has no Dark Aura for player 2 yet.
-- With an outfit set in `p2_look`, player 2 can come back as plain Sora after playing Riku, or when joining in an area they weren't in
+- With a model of their own or an outfit set in `p2_look`, player 2 can come back as plain Sora after playing Riku, or when joining in an area they weren't in
   when it loaded. The next area change fixes it.
 - Tested on one PC, with the Steam version named below. Other setups may behave differently.
 - Bots played all 56 boss fights, with player 2 wherever player 2 can join, on builds .46 and .47. Build .48 only changed the Final Xemnas fight and
-  who can start a team Limit.
+  who can start a team Limit. Build .49 only adds player 2's own models.
 
 ## Get it
 
@@ -235,6 +236,7 @@ folder.
 | `src/kh2coop/split.cpp` | split screen and camera 2 |
 | `src/kh2coop/input.cpp` | player 2 input (join/leave, XInput, the game's input layer) |
 | `src/kh2coop/party.cpp` | the second Sora: spawn, live Goofy swap, save data, Drive Forms |
+| `src/kh2coop/looks.cpp` | player 2's own models (`P2_*.mdlx`) |
 | `src/kh2coop/cmdmenu.cpp` | player 2's command menu |
 | `src/kh2coop/hud.cpp` | player 2's HP/MP gauge |
 | `src/kh2coop/magic.cpp` | player 2's magic effects |
