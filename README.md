@@ -1,12 +1,40 @@
-# KH2FM Split-Screen Co-op: E-Dustries build
+<p align="center"><img src="docs/images/edustries/banner.jpg" alt="E-Dustries" width="720"></p>
 
-A modified version of [KH2FM Split-Screen Co-op by AlphaReisa](https://github.com/AlphaReisa/kh2_screensplit_multyplayer).
-The mod, and the hard part of getting a second real Sora into the game, is AlphaReisa's work. This build adds to
-it, starting from v0.47-alpha. Changed by Samurai (E-Dustries), December 2026. Same license: GPL v3.
+<h1 align="center">KH2FM Co-op: E-Dustries build</h1>
+
+<p align="center"><b>Kingdom Hearts II Final Mix, two players, one screen.</b><br>
+<i>E-Dustries: a stepping stone to a better modding life.</i></p>
+
+![Both players in Valor Form at the same time, running through the Land of Dragons](docs/images/edustries/both-valor.jpg)
+
+> **The original mod is by [AlphaReisa](https://github.com/AlphaReisa/kh2_screensplit_multyplayer).** They got a second, real
+> Sora into this game, which is the hard part. Everything here is built on top of their v0.47-alpha. Go give them a star!
 
 **AI assisted:** the changes in this build were written with Claude and tested by people playing the game.
 
-Version in this branch: **0.47-edustries.48**. Status: alpha, so save often.
+## Pictures
+
+All from our own play sessions.
+
+| | |
+|---|---|
+| ![Player 2 in Wisdom Form next to player 1 in Valor Form](docs/images/edustries/wisdom-and-valor.jpg) | ![Both players and Goofy fighting flying Heartless](docs/images/edustries/fighting-together.jpg) |
+| **Different Drive Forms at the same time** | **Fighting side by side, with Goofy still around** |
+| ![Player 2 in Wisdom Form and player 1 next to a balloon Heartless](docs/images/edustries/wisdom-face.jpg) | ![Player 1 choosing a Drive Form while player 2 waits](docs/images/edustries/form-menu.jpg) |
+| **Each player has their own HP, MP and Drive gauge** | **Player 1's own menu, party and Drive Forms still work** |
+
+<details>
+<summary><b>Two more from the very end of the game (spoilers!)</b></summary>
+
+| | |
+|---|---|
+| ![The Roxas fight with one of our own outfits](docs/images/edustries/weddie-boss.jpg) | ![Riku and Sora against Final Xemnas](docs/images/edustries/riku-xemnas.jpg) |
+| **The Roxas fight, with Shizue as the boss** | **Final Xemnas: player 2 plays Riku** |
+
+</details>
+
+Player 1 is Samurai, player 2 is Shizue. Their looks are private model mods and **not part of this mod**: without them, player 2
+looks like Sora.
 
 ## What this build adds
 
@@ -24,7 +52,7 @@ Version in this branch: **0.47-edustries.48**. Status: alpha, so save often.
 - Both players can be in a Drive Form at the same time, where the game has enough memory for it.
 - Optional: one of Sora's world outfits for player 2 (`p2_look`), and a voice of their own (`p2_voice`).
 
-**Final Xemnas**
+**The final boss (spoiler: Final Xemnas)**
 - Player 2 plays Riku in that fight, because the fight needs him to finish.
 - Riku aims at the nearest enemy and chains his attacks. Player 2 also does the rescue.
 
@@ -34,24 +62,39 @@ Version in this branch: **0.47-edustries.48**. Status: alpha, so save often.
 - A second Drive Form after entering an area in one.
 - The follow-up press in Goofy's shield throw team attack.
 
-## Known limits of this build
+## Good to know
 
+- This is an alpha (version **0.47-edustries.48**), so save often.
 - Player 2 has to sit out the fights where Sora is alone: Twilight Thorn, Axel, Jafar on the carpet, Sephiroth, Roxas,
   Luxord and Xemnas (the fight before the last one).
 - Riku has no Dark Aura for player 2 yet.
 - Tested on one PC, with the Steam version named below. Other setups may behave differently.
-- All 56 boss fights ran with bots playing both players, on builds .46 and .47. Build .48 only changed the Final Xemnas fight and
+- Bots played all 56 boss fights, with player 2 wherever player 2 can join, on builds .46 and .47. Build .48 only changed the Final Xemnas fight and
   who can start a team Limit.
 
-All settings are explained in [`dist-template/kh2coop.ini`](dist-template/kh2coop.ini).
+## Get it
 
-To build this version, clone this repository and its `edustries` branch:
+This page has the source code. To build it:
 
 ```bat
 git clone --recursive -b edustries https://github.com/The-Samurai-edustries/kh2_screensplit_multyplayer.git
 ```
 
+Then follow [Building from source](#building-from-source) below. All settings are explained in
+[`dist-template/kh2coop.ini`](dist-template/kh2coop.ini).
+
 Please report problems with this build here, not to AlphaReisa.
+
+## Who made this
+
+- **AlphaReisa**: the original mod, and the reason any of this exists.
+- **Samurai (E-Dustries)**: this build, December 2026, made with Claude.
+- **Shizue**: player 2, and the one who finds the bugs.
+
+> *We make fun programs for games, hoping to shape the future so real programmers can build even better ones: a stepping stone
+> to a better modding life.*
+
+Same license as the original: GPL v3. Take it, change it, make it better.
 
 ---
 
