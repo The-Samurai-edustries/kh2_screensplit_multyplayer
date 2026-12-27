@@ -359,6 +359,11 @@ uint32_t ZoneRoom(uint32_t outfitRoom, bool coop) {
     return g_granted = Grant(outfitRoom);
 }
 
+bool Fits(uint32_t bytes) {
+    const Area* a = FindArea(ZoneKey(), false);
+    return !a || a->least == INT32_MAX || (int64_t)a->least >= (int64_t)bytes + kMargin;
+}
+
 // Zone load with player 2 in a form: true = its files go to its own room (the base outfit is asked for separately).
 bool ZoneForm() {
     int form = Persist().p2Form;

@@ -318,13 +318,23 @@ static void GrowSoraRoom(uint32_t bytes) {
     Log("P2 entra en forma %d: sitio para los archivos de Sora +%u KB", Persist().p2Form, bytes >> 10);
 }
 
-// Player 2's normal outfit, when the zone is loaded with player 2 in a form.
-static void LoadBaseOutfit(uint32_t priority) {
-    if (!Persist().p2Form) return;
-    uint32_t baseId = GameFn<uint32_t (*)(int)>(0x140405190)(0) & 0xFFFF, lookId = P2LookId(baseId);
+// An area loaded without player 2 (not joined yet, just left, or playing Riku in the area before) had no outfit for them: joining
+// there made a second plain Sora until the next door. Nothing can be loaded in the middle of an area, so an outfit that is set up
+// comes along with every area that has a place for player 2, unless the area is known to be short of file memory.
+static bool OutfitForLater() {
+    uint32_t baseId = BaseId();
+    return !g_coopMode && g_cfg.secondSora && P2LookId(baseId) != baseId && o_PartySlotObjId(kGoofySlot) && !friendctl::RikuFight() &&
+           forms::Fits(kOutfitRoom);
+}
+
+// Player 2's normal outfit, when the zone is loaded with player 2 in a form, or without player 2.
+static void LoadBaseOutfit(uint32_t priority, bool later = false) {
+    if (!Persist().p2Form && !later) return;
+    uint32_t baseId = BaseId(), lookId = P2LookId(baseId);
     if (lookId == baseId) return;
     GameFn<void (*)(uint32_t, uint32_t, int, int)>(0x1403e0660)(lookId, priority, 5, -1);
-    Log("p2_look: P2 en forma %d, aspecto base %x pedido para revertir", Persist().p2Form, lookId);
+    if (later) Log("p2_look: aspecto %x pedido por si P2 se une aqui", lookId);
+    else Log("p2_look: P2 en forma %d, aspecto base %x pedido para revertir", Persist().p2Form, lookId);
 }
 
 // A Drive form stays on from area to area, but not into another world: the game reverts player 1 on the way. Player 2 kept it, and
@@ -340,9 +350,10 @@ static void EndFormInNewWorld() {
 
 static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     if (!kh2::Player()) EndFormInNewWorld();
+    bool later = false;
     if ((id & 0xfffffff) == 0x237 && !kh2::IsLiveSora(kh2::Player())) {
-        uint32_t baseId = GameFn<uint32_t (*)(int)>(0x140405190)(0) & 0xFFFF;
-        SetSoraRoom(g_coopMode && P2LookId(baseId) != baseId);
+        later = OutfitForLater();
+        SetSoraRoom(later || g_coopMode && P2LookId(BaseId()) != BaseId());
     }
     if ((id & 0xfffffff) == 0x237 && g_coopMode) {
         g_coopMode = false;
@@ -365,6 +376,7 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     // E-Dustries: a zone load with player 2 in a Drive form also needs the base outfit, for the revert (same call as
     // the party slot's own branch: ObjLoad 0x1403e0660(id, priority, 5, -1)).
     if (zoneSora && !early) LoadBaseOutfit(priority);
+    if (later) LoadBaseOutfit(priority, true);
     if ((id & 0xfffffff) == 0x237 && g_coopMode && !kh2::IsLiveSora(kh2::Player())) forms::ZoneRequested();
 }
 
@@ -600,6 +612,17 @@ static void BuildP2Weapon(uintptr_t p2, uint32_t id, int hand) {
 static void WeaponSwapImpl(void* wait, int charId, int hand, int item) {
     uintptr_t p1 = kh2::Player(), p2 = P2Sora();
     uintptr_t entry = p2 ? kh2::HandleToPtr(Field<uint32_t>(p2, 8)) : 0;
+    if (!p2 && charId == 1 && hand == 0 && kh2::IsLiveSora(p1) && !g_swap.active && P2LookId(BaseId()) != BaseId() && ObjModelResident(P2LookId(BaseId()))) {
+        // Player 2 is out, but their outfit is here for when they join: it needs the new Keyblade too (an outfit can have another
+        // model of it than player 1's Sora, and is not used without).
+        g_swap = {};
+        g_swap.kind = Field<uint16_t>(GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(P2LookId(BaseId())), 0x4e);
+        g_swap.id[0] = GameFn<uint32_t (*)(int, int)>(0x1403ef8b0)(g_swap.kind, item) & 0xFFFF;
+        g_swap.active = g_swap.load = true;
+        o_WeaponSwap(wait, charId, hand, item);
+        g_swap.active = false;
+        return;
+    }
     if (charId != 1 || hand < 0 || hand > 1 || !entry || !kh2::IsLiveSora(p1) || g_swap.active) {
         o_WeaponSwap(wait, charId, hand, item);
         return;

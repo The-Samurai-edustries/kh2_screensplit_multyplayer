@@ -67,6 +67,7 @@ bool OwnRoom();
 bool InBaseOutfit(const char* name);
 int PrioAt(uintptr_t address);
 bool RoomRange(uintptr_t& lo, uintptr_t& hi);        // where player 2's form files go in this zone              // player 2's forms have a room of their own in this zone
+bool Fits(uint32_t bytes);                            // this area is not known to be too small for that much more
 bool ZoneForm();                                     // zone load, player 2 in a form: true = loaded into its own room
 void ZoneRequested();                                // Sora's files of that zone have been asked for
 bool LoadForm(uint32_t objId);                       // form change task: true = loaded into player 2's own room
