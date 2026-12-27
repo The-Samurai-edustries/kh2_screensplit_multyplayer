@@ -3,6 +3,8 @@
 Pick any boss in Kingdom Hearts II Final Mix from a list and fight it a few seconds later, alone or with two players.
 Made to test the co-op mod, but it's just as good for practice or a boss rush with a friend.
 
+Want it without the co-op mod? Get it from **[its own page](https://github.com/The-Samurai-edustries/kh2-boss-picker)**.
+
 ![The Boss Picker window](../docs/images/edustries/boss-picker.png)
 
 ## What you need

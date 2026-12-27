@@ -70,6 +70,8 @@ looks like Sora.
 Pick a boss from a list and you two are in the fight a few seconds later, with a rematch key, a refill, and faster bosses if you want to
 suffer. It copies your save first. **[How to use the Boss Picker](boss-picker/README.md)**
 
+Playing alone? The Boss Picker also has **[its own page](https://github.com/The-Samurai-edustries/kh2-boss-picker)** and works without this mod.
+
 ## Good to know
 
 - This is an alpha (version **0.47-edustries.49**), so save often.
