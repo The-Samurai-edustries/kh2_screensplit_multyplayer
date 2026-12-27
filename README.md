@@ -49,6 +49,8 @@ looks like Sora.
 - Healing one Sora heals the other.
 - Aims at their own target.
 - Limits, team Limits and their button presses work for player 2. So do reaction commands offered by player 2's own moves.
+  Whoever starts a team Limit gets its Triangle presses.
+- Cerberus can bite either player. The one he holds gets Evade, Jump and Dog Paddle.
 - Both players can be in a Drive Form at the same time, where the game has enough memory for it.
 - **Player 2 can have a model of their own**, in every world and form, while player 1 stays Sora: [how to](player2-models/README.md).
 - Optional: one of Sora's world outfits for player 2 (`p2_look`), and a voice of their own (`p2_voice`).
@@ -74,13 +76,14 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
 
 ## Good to know
 
-- This is an alpha (version **0.47-edustries.50**), so save often.
+- This is an alpha (version **0.47-edustries.51**), so save often.
 - Player 2 has to sit out the fights where Sora is alone: Twilight Thorn, Axel, Jafar on the carpet, Sephiroth, Roxas,
   Luxord and Xemnas (the fight before the last one).
 - Riku has no Dark Aura for player 2 yet.
 - Tested on one PC, with the Steam version named below. Other setups may behave differently.
 - Bots played all 56 boss fights, with player 2 wherever player 2 can join, on builds .46 and .47. Build .48 only changed the Final Xemnas fight and
   who can start a team Limit. Build .49 only adds player 2's own models, and .50 has them ready in every area.
+  Build .51 fixes player 2's Triangle during team Limits and in Cerberus' bite.
 
 ## Get it
 

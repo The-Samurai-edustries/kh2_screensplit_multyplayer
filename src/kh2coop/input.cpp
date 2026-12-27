@@ -42,10 +42,27 @@ static int  g_p2User = -1;                   // the one we read player 2 from
 static bool g_rawRead = false;               // our own read through the input layer: no suppression
 
 // What the controllers say: the real ones, or a test's pretend ones (only a game the boss picker started has those).
+// The tests' second byte: 0 both players are pretend, 1 player 1 has the real controller, 2 player 2 has it (whatever the game
+// itself reads as its first one, so a DualSense too).
+static uint8_t g_realPort[0x44];
+static bool g_readingReal;
+static int RealSeat() { return boss::Pads()[1]; }
+static void FromPort(const uint8_t* p, XGamepad* x) {
+    static const WORD kMap[16] = { XBack, 0x40, 0x80, XStart, 1, 8, 2, 4, 0, 0, XLB, XRB, XY, XB, XA, XX };   // the port's buttons, PS2 order
+    *x = {};
+    WORD b = *reinterpret_cast<const WORD*>(p);
+    for (int i = 0; i < 16; i++) if (b >> i & 1) x->buttons |= kMap[i];
+    if (b >> 8 & 1) x->lt = 255;
+    if (b >> 9 & 1) x->rt = 255;
+    auto axis = [](int v, int sign) { return (SHORT)max(-32767, min(32767, (v - 0x80) * 256 * sign)); };
+    x->rx = axis(p[2], 1); x->ry = axis(p[3], -1); x->lx = axis(p[4], 1); x->ly = axis(p[5], -1);
+}
 static DWORD Device(DWORD user, XState* st) {
     const uint8_t* fake = boss::Pads();
-    if (!fake || !fake[0]) return o_XInputGetState(user, st);
+    if (!fake || !fake[0] || g_readingReal) return o_XInputGetState(user, st);
     if (user > 1) return ERROR_DEVICE_NOT_CONNECTED;
+    if (st && user == 1 && RealSeat() == 2) { st->packet = kc::g_frame; FromPort(g_realPort, &st->pad); return 0; }
+    if (user == 0 && RealSeat() == 1) return o_XInputGetState(user, st);
     if (st) { st->packet = kc::g_frame; memcpy(&st->pad, fake + 4 + user * sizeof(XGamepad), sizeof(XGamepad)); }
     return 0;
 }
@@ -180,9 +197,12 @@ static void RikuButtons(uint8_t* p0, const uint8_t* p1) {
 }
 
 static void h_InputUpdate(uintptr_t dev) {
-    o_InputUpdate(dev);
     bool fake = boss::Pads() && boss::Pads()[0];
-    if (fake && Port(0)) GameFn<GamePadReadFn>(0x140134d10)(FakeGamePad(0), Port(0));
+    g_readingReal = fake && RealSeat();
+    o_InputUpdate(dev);
+    g_readingReal = false;
+    if (fake && RealSeat() && Port(0)) memcpy(g_realPort, Port(0), sizeof(g_realPort));
+    if (fake && RealSeat() != 1 && Port(0)) GameFn<GamePadReadFn>(0x140134d10)(FakeGamePad(0), Port(0));
     uint8_t* p1 = Port(1);
     if (!p1 || Field<int32_t>(dev, 0x14) < 2) return;
     uintptr_t gp = g_p2User < 0 ? 0 : fake ? FakeGamePad(g_p2User) : GamePadForUser(g_p2User);

@@ -913,12 +913,20 @@ static void h_MotionEvent(const uint8_t* event, uintptr_t ctx) {
 // The same from a script: function 0x140430010 (menu slot, command, object, n) puts a command into g_Player's menu. Enemies
 // and objects use it, and so does Limit Form's own script (in P_EX100_KH1F.mdlx) for the repeated presses of Sonic Rave and
 // Strike Raid ("Rave", "Finish", "Raid", "Judgment"). Player 2's own move offers them to player 2.
+// The team Limits (limit_goofy, limit_donald, limit_trinity ...) offer every press this way, for whoever did not start it too: during
+// player 2's Goofy Limit Triangle was on player 1's menu (2026-12-27). Their programs all have names that begin with "limit_".
+static bool InP2sTeamLimit() {
+    uintptr_t limit = Global<uintptr_t>(0x142a24cc0), bdx = Global<uintptr_t>(0x142a250b0), p2 = P2Sora();   // the running Limit, the running program
+    if (!limit || !bdx || !HasOwnMenu(p2) || kh2::HandleToPtr(Field<uint32_t>(limit, 0xc)) != p2) return false;
+    uintptr_t name = Field<uintptr_t>(bdx, 0);
+    return name && !strncmp(reinterpret_cast<const char*>(name), "limit_", 6);
+}
 using ScriptOfferFn = void (*)(uintptr_t args);
 static ScriptOfferFn o_ScriptOffer;
 static bool OfferIsP2s(uintptr_t args) {
     uintptr_t p2 = P2Sora();
     if (!HasOwnMenu(p2)) return false;
-    if (InP2Update()) return true;
+    if (InP2Update() || InP2sTeamLimit()) return true;
     uintptr_t from = kh2::HandleToPtr(Field<uint32_t>(args, 0x10));
     if (from && kh2::HandleToPtr(Field<uint32_t>(from, 4)) == p2) return true;
     // Limit Form's commands (group 0x2c3) while the running Limit is player 2's, whatever object the prompt points at.
@@ -933,6 +941,61 @@ static void h_ScriptOffer(uintptr_t args) {
     uintptr_t p1 = std::exchange(player, P2Sora());
     o_ScriptOffer(args);
     player = p1;
+}
+
+// Enemies' own programs ask for "the player" (script call 0x14042b230) and compare who they hit with him (0x14042b5d0). Both only knew
+// player 1: Cerberus' bite on player 2 never became the grab with Evade, Jump and Dog Paddle (2026-12-27). So for an enemy the
+// second Sora is "the player" as well, and after a hit it means the one it hit: g_with keeps that per enemy, for a few seconds or as
+// long as it holds that player (player +0x2b0 = who holds him while +0x18c bit 14 is set).
+struct With { uintptr_t enemy; int until; };
+static With g_with[8];
+static uintptr_t HeldBy(uintptr_t o) { return o && Field<uint32_t>(o, 0x18c) >> 14 & 1 ? Field<uintptr_t>(o, 0x2b0) : 0; }
+static uintptr_t ScriptOwner() {   // whose program is running
+    uintptr_t bdx = Global<uintptr_t>(0x142a25048);
+    return bdx ? Field<uintptr_t>(bdx, 0x60) : 0;
+}
+static bool MeansP2(uintptr_t enemy) {
+    if (HeldBy(P2Sora()) == enemy) return true;
+    if (HeldBy(kh2::Player()) == enemy) return false;
+    for (const With& w : g_with) if (w.enemy == enemy) return w.until > g_frame;
+    return false;
+}
+static void SetWith(uintptr_t enemy, bool p2) {
+    With* free = &g_with[0];
+    for (With& w : g_with) { if (w.enemy == enemy) { free = &w; break; } if (w.until < free->until) free = &w; }
+    *free = { enemy, p2 ? g_frame + 8 * 60 : 0 };
+}
+static bool AsksAboutPlayers(uintptr_t owner) {
+    uintptr_t p2 = P2Sora();
+    return owner && HasOwnMenu(p2) && owner != p2 && owner != kh2::Player() && !kh2::IsType(owner, kh2::FriendType);
+}
+using ScriptCallFn = void (*)(uint32_t* args);
+static ScriptCallFn o_ScriptPlayer, o_ScriptSame;
+static void h_ScriptPlayer(uint32_t* out) {
+    uintptr_t owner = ScriptOwner();
+    if (!InP2sTeamLimit() && (!AsksAboutPlayers(owner) || !MeansP2(owner))) { o_ScriptPlayer(out); return; }
+    out[0] = kh2::PtrToHandle(reinterpret_cast<const void*>(P2Sora()));
+    out[1] = 0x52444140;   // "@ADR"
+}
+static uintptr_t CharacterOf(uint32_t ref) {
+    uintptr_t r = kh2::HandleToPtr(ref);
+    return r ? kh2::HandleToPtr(Field<uint32_t>(r, 4)) : 0;
+}
+static void h_ScriptSame(uint32_t* args) {   // 0 = the same character
+    uintptr_t owner = ScriptOwner(), p1 = kh2::Player(), p2 = P2Sora();
+    if (AsksAboutPlayers(owner) && !InP2sTeamLimit()) {
+        uintptr_t a = CharacterOf(args[0]), b = CharacterOf(args[2]);
+        if ((a == p1 && b == p2) || (a == p2 && b == p1)) {
+            bool was = MeansP2(owner);
+            SetWith(owner, !was);   // one of the two is "the player" as this enemy knows him, so the other one is who it asks about
+            static int lines;
+            if (lines++ < 60) Log("enemigo %llx: \"el jugador\" es ahora el jugador %d", Rel(owner), was ? 1 : 2);
+            args[0] = 0;
+            args[1] = 0x544e4940;   // "@INT"
+            return;
+        }
+    }
+    o_ScriptSame(args);
 }
 
 // Attacks turn and glide to the player's lock-on target: two motion events (0x1403d4aa0, 0x1403d4b10: object, amount) take it from
@@ -1555,6 +1618,8 @@ bool Install() {
         && Hook("PlayerBind", 0x1403aa850, "40534883ec208b15744f6602488bd985", (void*)h_PlayerBind, (void**)&o_PlayerBind)
         && Hook("DriveRequirement", 0x1404005e0, "40535741564883ec300fb741026683f8", (void*)h_DriveRequirement, (void**)&o_DriveRequirement)
         && Hook("MotionEvent", 0x14040d810, "4053574883ec58488b05dab934004833", (void*)h_MotionEvent, (void**)&o_MotionEvent)
+        && Hook("ScriptPlayer", 0x14042b230, "40534883ec20488bd9e8428cf8ff488b", (void*)h_ScriptPlayer, (void**)&o_ScriptPlayer)
+        && Hook("ScriptSame", 0x14042b5d0, "48895c2408574883ec20488bd98b09e8", (void*)h_ScriptSame, (void**)&o_ScriptSame)
         && Hook("ScriptOffer", 0x140430010, "40534883ec50488b05db9132004833c4", (void*)h_ScriptOffer, (void**)&o_ScriptOffer)
         && Hook("AimTurn", 0x1403d4aa0, "48895c2408574883ec30488b1d1fbb63", (void*)(AimFn)h_Aim<&o_AimTurn, 0x1403d3970>, (void**)&o_AimTurn)      // E-Dustries
         && Hook("AimGlide", 0x1403d4b10, "48895c2408574883ec30488b1dafba63", (void*)(AimFn)h_Aim<&o_AimGlide, 0x1403d3a90>, (void**)&o_AimGlide)   // E-Dustries
