@@ -1,3 +1,62 @@
+# KH2FM Split-Screen Co-op: E-Dustries build
+
+A modified version of [KH2FM Split-Screen Co-op by AlphaReisa](https://github.com/AlphaReisa/kh2_screensplit_multyplayer).
+The mod, and the hard part of getting a second real Sora into the game, is AlphaReisa's work. This build adds to
+it, starting from v0.47-alpha. Changed by Samurai (E-Dustries), December 2026. Same license: GPL v3.
+
+**AI assisted:** the changes in this build were written with Claude and tested by people playing the game.
+
+Version in this branch: **0.47-edustries.48**. Status: alpha, so save often.
+
+## What this build adds
+
+**One shared screen**
+- Both players on one screen by default. F8 still splits it, and `split_auto=1` brings back the automatic split.
+- A marker at the screen edge shows where player 2 is while out of view.
+- Player 2's menu shows only while they pick magic, items or a form.
+
+**Player 2 is a full player**
+- Same level, gear, items and abilities as player 1, copied on every join and every new area.
+- At 0 HP player 2 goes down and gets back up after 15 seconds, or right away when healed. No game over.
+- Healing one Sora heals the other.
+- Aims at their own target.
+- Limits, team Limits and their button presses work for player 2. So do reaction commands offered by player 2's own moves.
+- Both players can be in a Drive Form at the same time, where the game has enough memory for it.
+- Optional: one of Sora's world outfits for player 2 (`p2_look`), and a voice of their own (`p2_voice`).
+
+**Final Xemnas**
+- Player 2 plays Riku in that fight, because the fight needs him to finish.
+- Riku aims at the nearest enemy and chains his attacks. Player 2 also does the rescue.
+
+**Crashes fixed**
+- Changing the Keyblade with player 2 around.
+- Magic effects that are already gone.
+- A second Drive Form after entering an area in one.
+- The follow-up press in Goofy's shield throw team attack.
+
+## Known limits of this build
+
+- Player 2 has to sit out the fights where Sora is alone: Twilight Thorn, Axel, Jafar on the carpet, Sephiroth, Roxas,
+  Luxord and Xemnas (the fight before the last one).
+- Riku has no Dark Aura for player 2 yet.
+- Tested on one PC, with the Steam version named below. Other setups may behave differently.
+- All 56 boss fights ran with bots playing both players, on builds .46 and .47. Build .48 only changed the Final Xemnas fight and
+  who can start a team Limit.
+
+All settings are explained in [`dist-template/kh2coop.ini`](dist-template/kh2coop.ini).
+
+To build this version, clone this repository and its `edustries` branch:
+
+```bat
+git clone --recursive -b edustries https://github.com/The-Samurai-edustries/kh2_screensplit_multyplayer.git
+```
+
+Please report problems with this build here, not to AlphaReisa.
+
+---
+
+*Below is AlphaReisa's original README. Where it differs from the list above, the list above is right for this build.*
+
 # KH2FM Split-Screen Co-op
 
 **Local two-player split-screen co-op for KINGDOM HEARTS II FINAL MIX (PC, Steam).**
