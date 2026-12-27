@@ -3,7 +3,7 @@
 <h1 align="center">KH2FM Co-op: E-Dustries build</h1>
 
 <p align="center"><b>Kingdom Hearts II Final Mix, two players, one screen.</b><br>
-<i>E-Dustries: a stepping stone to a better modding life.</i></p>
+<i>E-Dustries: AI helped make this mod, go make better ones.</i></p>
 
 ![Both players in Valor Form at the same time, running through the Land of Dragons](docs/images/edustries/both-valor.jpg)
 
@@ -74,15 +74,13 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
 
 ## Good to know
 
-- This is an alpha (version **0.47-edustries.49**), so save often.
+- This is an alpha (version **0.47-edustries.50**), so save often.
 - Player 2 has to sit out the fights where Sora is alone: Twilight Thorn, Axel, Jafar on the carpet, Sephiroth, Roxas,
   Luxord and Xemnas (the fight before the last one).
 - Riku has no Dark Aura for player 2 yet.
-- With a model of their own or an outfit set in `p2_look`, player 2 can come back as plain Sora after playing Riku, or when joining in an area they weren't in
-  when it loaded. The next area change fixes it.
 - Tested on one PC, with the Steam version named below. Other setups may behave differently.
 - Bots played all 56 boss fights, with player 2 wherever player 2 can join, on builds .46 and .47. Build .48 only changed the Final Xemnas fight and
-  who can start a team Limit. Build .49 only adds player 2's own models.
+  who can start a team Limit. Build .49 only adds player 2's own models, and .50 has them ready in every area.
 
 ## Get it
 
@@ -110,8 +108,7 @@ Please report problems with this build here, not to AlphaReisa.
 - **Samurai (E-Dustries)**: this build, December 2026, made with Claude.
 - **Shizue**: player 2, and the one who finds the bugs.
 
-> *We make fun programs for games, hoping to shape the future so real programmers can build even better ones: a stepping stone
-> to a better modding life.*
+> *AI helped make this mod, go make better ones.*
 
 Same license as the original: GPL v3. Take it, change it, make it better.
 
