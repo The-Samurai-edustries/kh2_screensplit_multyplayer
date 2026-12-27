@@ -68,6 +68,8 @@ looks like Sora.
 - Player 2 has to sit out the fights where Sora is alone: Twilight Thorn, Axel, Jafar on the carpet, Sephiroth, Roxas,
   Luxord and Xemnas (the fight before the last one).
 - Riku has no Dark Aura for player 2 yet.
+- With an outfit set in `p2_look`, player 2 can come back as plain Sora after playing Riku, or when joining in an area they weren't in
+  when it loaded. The next area change fixes it.
 - Tested on one PC, with the Steam version named below. Other setups may behave differently.
 - Bots played all 56 boss fights, with player 2 wherever player 2 can join, on builds .46 and .47. Build .48 only changed the Final Xemnas fight and
   who can start a team Limit.
@@ -192,9 +194,8 @@ second_sora=1   ; 1: player 2 plays a second Sora (default), 0: player 2 control
 - Talking to some characters with the split screen on can crash the game; turning the split screen off
   (F8) before the conversation avoids it. Under investigation.
 - When both Soras cast Reflect at the same time only one barrier is shown.
-- If player 2's Sora is knocked out it stays down until the next area (no in-area revive yet).
 - After a game over and continue, player 2 keeps its previous Drive Form.
-- Summons and reaction commands for player 2 are untested.
+- Summons for player 2 are untested.
 
 Bug reports are welcome: please attach `kh2coop.log` from the game folder.
 
