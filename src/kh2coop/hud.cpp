@@ -22,6 +22,11 @@
 // ring masks (SECTOR_MASK / CIRCLE_MASK) are placed from their anchor sprite's inherited offset only, so the
 // whole gauge moves by giving the parentless root an inherited offset. HUD units: 512 wide at 4:3, i.e.
 // 683 at 16:9.
+// Size (p2_gauge_scale): the game has no scale for a whole gauge (each piece only has its own, around its own middle). Every
+// piece ends as flat quads, and four small functions write their corners in screen units: 0x140142320 (upright quad, all
+// four), 0x140198380 (sprite corner), 0x14016d180 / 0x14016d220 (corner of a turned mask). While the draw loop (0x140166680) is
+// on a piece of player 2's gauge (HUD manager +0x70 = the object being drawn), those corners are pulled towards the gauge's
+// bottom right corner, after the game's own rounding. So everything shrinks as one picture, the ring's masks included.
 // In split screen P1's gauge moves half a screen left, into P1's half; P2's stays in the right half.
 #include "modules.h"
 #include "game.h"
@@ -45,6 +50,38 @@ static volatile uint32_t g_p2Flags;
 static void UseP2Index(uintptr_t gauge) { Field<int32_t>(gauge, 0x38) = kP2HudIndex - Field<int32_t>(gauge, 0x34); }
 
 static void SetGaugeOffsetX(uintptr_t gauge, int x) { Field<int32_t>(gauge, kRootSprite + 0x1c0) = x; }
+
+// The gauge's bottom right corner in vertex units: the screen's top left is (1792, 1840); the right edge of the ring is at
+// 499 + the sprites' own shift for wide screens (+0x1dc, 85) + the gauge's offset, its lowest point (a long HP ring) at 399.
+static uintptr_t g_mgr2;   // the HUD manager that draws player 2's gauge (0 = none yet)
+static const float kCornerX = 1792.0f + 499.0f, kCornerY = 1840.0f + 399.0f;
+
+static bool DrawingSmall() {
+    if (!g_mgr2 || !g_gauge2 || g_cfg.p2GaugeScale == 1.0f || split::Running()) return false;
+    uintptr_t o = Field<uintptr_t>(g_mgr2, 0x70);
+    return o >= g_gauge2 && o < g_gauge2 + kGaugeSize;
+}
+static void ScaleCorners(float* v, int n) {   // a corner = 7 floats, x and y first
+    const uintptr_t root = g_gauge2 + kRootSprite;
+    const float x0 = kCornerX + Field<int32_t>(root, 0x1dc) + Field<int32_t>(root, 0x1c0), s = g_cfg.p2GaugeScale;
+    for (; n--; v += 7) {
+        v[0] = x0 + (v[0] - x0) * s;
+        v[1] = kCornerY + (v[1] - kCornerY) * s;
+    }
+}
+using QuadFn = float* (*)(float* out, uint32_t color, float* uv0, float* xy0, float* uv1, float* xy1, int strip, int snap);
+using CornerFn = void (*)(float* out, void* packed);
+static QuadFn o_Quad;
+static CornerFn o_Corner[3];
+static float* h_Quad(float* out, uint32_t color, float* uv0, float* xy0, float* uv1, float* xy1, int strip, int snap) {
+    float* end = o_Quad(out, color, uv0, xy0, uv1, xy1, strip, snap);
+    if (DrawingSmall()) ScaleCorners(out, 4);
+    return end;
+}
+template <int I> static void h_Corner(float* out, void* packed) {
+    o_Corner[I](out, packed);
+    if (DrawingSmall()) ScaleCorners(out, 1);
+}
 
 static bool IsPlayerGauge(uintptr_t o) { return o && Field<uintptr_t>(o, 0) == VA(kGaugePlayerVt); }
 
@@ -158,10 +195,11 @@ static TaskFn o_Hud2DTask;
 
 static void h_HudCreate() {
     o_HudCreate();
-    g_gauge2 = 0;
+    g_gauge2 = g_mgr2 = 0;
 }
 
 static void h_HudDestroy() {
+    g_mgr2 = 0;
     marker::Forget();   // E-Dustries: its reticle goes with the HUD
     if (g_gauge2) {   // destroyed like the game's own pieces, before the HUD's allocator goes away
         auto destroy = *reinterpret_cast<void (**)(uintptr_t, int)>(Field<uintptr_t>(g_gauge2, 0) + 0x18);
@@ -198,7 +236,10 @@ static void h_Hud2DTask(intptr_t task) {
     uintptr_t p1 = kh2::Player(), p2 = party::P2Sora();
     if (o && o == Global<uintptr_t>(kPlayerGauge) && p1 && p2 && Field<uintptr_t>(o, 0x40) == p2)
         Field<uintptr_t>(o, 0x40) = p1;
-    if (g_gauge2 && o >= g_gauge2 && o < g_gauge2 + kGaugeSize) BindGauge2(p2);   // never a stale Sora or face
+    if (g_gauge2 && o >= g_gauge2 && o < g_gauge2 + kGaugeSize) {
+        g_mgr2 = Field<uintptr_t>(task, 0x18);
+        BindGauge2(p2);   // never a stale Sora or face
+    }
     // Player 2 left in this area: the gauge stops updating, but its pieces are 2D objects of their own that went on being
     // drawn as they last were (seen in .33). Skipped here, they are not put in the frame's draw chain.
     if (!p2 && g_gauge2 && o > g_gauge2 && o < g_gauge2 + kGaugeSize) return;
@@ -237,7 +278,7 @@ static void h_Hud2DTask(intptr_t task) {
 
 void Frame() {
     uintptr_t gauge1 = Global<uintptr_t>(kPlayerGauge);
-    if (!gauge1) { g_gauge2 = 0; return; }   // no battle HUD
+    if (!gauge1) { g_gauge2 = g_mgr2 = 0; return; }   // no battle HUD
     SetGaugeOffsetX(gauge1, split::Running() ? -kHalfScreen : 0);
     static bool searched = false;
     if (!g_gauge2 && !searched) {
@@ -286,6 +327,11 @@ bool Install() {
         && Hook("HudDestroy", 0x14016c2b0, "40534883ec20488b0da30f950033db48", (void*)h_HudDestroy, (void**)&o_HudDestroy)
         && Hook("DangerBeepStart", 0x1401dcc60, "4883ec384533c0c605d2b38f000141b9", (void*)h_DangerBeepStart,
                 (void**)&o_DangerBeepStart)
+        && Hook("Quad2D", 0x140142320, "488bc448895820555657415641574881", (void*)h_Quad, (void**)&o_Quad)
+        && Hook("Corner2D", 0x140198380, "48895c2408574883ec408b4208488bd9", (void*)h_Corner<0>, (void**)&o_Corner[0])
+        && Hook("MaskCorner1", 0x14016d180, "48895c2408574883ec20488bf9488bda", (void*)h_Corner<1>, (void**)&o_Corner[1])
+        && Hook("MaskCorner2", 0x14016d220, "48895c2408574883ec20488bf9488bda", (void*)h_Corner<2>, (void**)&o_Corner[2])
+        && CheckBytes(0x14016669b, "48895f70f643104275db488b03488bcb")    // the draw loop: manager +0x70 = the object being drawn
         && CheckBytes(0x14016b270, "40534883ec20488bd98991d401000048")    // sprite picture
         && CheckBytes(0x140180640, "4883ec28488b41404885c0744e488b88") && CheckBytes(0x1401806b0, "488b41404885c07424488b80c0050000")
         && CheckBytes(0x140180b00, "48895c240848896c2410488974241848")    // gauge back to Drive
