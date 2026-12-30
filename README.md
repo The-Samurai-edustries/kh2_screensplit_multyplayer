@@ -40,6 +40,7 @@ looks like Sora.
 
 **One shared screen**
 - Both players on one screen by default. F8 still splits it, and `split_auto=1` brings back the automatic split.
+- Split side by side, or top and bottom with the view zoomed out: **F5** swaps while the screen is split.
 - A marker at the screen edge shows where player 2 is while out of view.
 - Player 2's menu shows only while they pick magic, items or a form.
 
@@ -76,7 +77,7 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
 
 ## Good to know
 
-- This is an alpha (version **0.47-edustries.54**), so save often.
+- This is an alpha (version **0.47-edustries.55**), so save often.
 - Player 2 no longer needs a party member: they are there in the fights where Sora is alone too (Twilight Thorn, Axel, Sephiroth, Roxas,
   Luxord, Xemnas), and in shops and towers. Not on the carpet (Genie Jafar), in vehicles or in Atlantica. `p2_always=0` in `kh2coop.ini`
   turns it off. The idea has a proper thank-you under "Who made this".
@@ -203,8 +204,8 @@ To uninstall, delete `dinput8.dll`, `kh2coop_core*.dll`, `kh2coop.ini` and `kh2c
 | Toggle split screen by hand | **F8** (keyboard, game window focused) |
 | Swap side by side / top and bottom | **F5** (while the screen is split) |
 
-Player 2's Sora appears wherever the game brings the party (Donald and Goofy). In areas without a party
-(towns, some story locations) player 2 waits and comes back in the next area with a party.
+Player 2's Sora is there in nearly every area, with or without Donald and Goofy. Not in Atlantica, on the carpet or in vehicles.
+With `p2_always=0` player 2 only appears where the game brings the party, as in the original mod.
 
 ## Configuration
 

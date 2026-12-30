@@ -16,8 +16,9 @@ INSTALL
 
 PLAY
 - Player 2 holds LB + RB (L1 + R1) for one second to join. The same to leave.
-- Player 2 appears where Donald and Goofy can be. No party in the area? They wait for the next one.
-- F8 splits the screen, F8 again for one screen.
+- Player 2 is there nearly everywhere, also in Sora's solo fights. Not in Atlantica, on the carpet or in vehicles.
+- F8 splits the screen, F8 again for one screen. While it's split, F5 swaps between side by side and top and bottom.
+- Split on? Press F8 (off) before you talk to someone: some conversations can crash the game.
 - It's an alpha. Save often.
 
 REMOVE
