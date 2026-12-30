@@ -7,7 +7,7 @@
 
 using namespace kc;
 
-#define KH2COOP_VERSION "0.47-edustries.53"
+#define KH2COOP_VERSION "0.47-edustries.54"
 
 using VoidFn = void (*)();
 static VoidFn o_RenderPrep;
@@ -59,8 +59,8 @@ extern "C" __declspec(dllexport) bool CoreInit(LogFn log) {
         return false;
     }
     Log("listo. pantalla dividida: tecla %d, jugador 2 como Sora: %d", g_cfg.keySplit, g_cfg.secondSora);
-    Log("E-Dustries: split_auto=%d p2_menu_hide=%d effect_guard=%d low_hp_beep=%d p2_gauge_x=%d p2_gauge_scale=%.2f heal_probe=%d p2_sync=%d p2_revive=%d/%ds share_heals=%d p2_look=%d p2_book_page=%d p2_marker=%d/%d p2_voice=%d both_forms=%d",
-        g_cfg.splitAuto, g_cfg.p2MenuHide, g_cfg.effectGuard, g_cfg.lowHpBeep, g_cfg.p2GaugeX, g_cfg.p2GaugeScale, g_cfg.healProbe, g_cfg.p2Sync, g_cfg.p2Revive, g_cfg.p2ReviveSec, g_cfg.shareHeals, g_cfg.p2Look, g_cfg.p2BookPage, g_cfg.p2Marker, g_cfg.p2MarkerSize, g_cfg.p2Voice[0] != 0, g_cfg.bothForms);
+    Log("E-Dustries: split_auto=%d p2_menu_hide=%d effect_guard=%d low_hp_beep=%d p2_gauge_x=%d p2_gauge_scale=%.2f heal_probe=%d p2_sync=%d p2_revive=%d/%ds share_heals=%d p2_look=%d p2_book_page=%d p2_marker=%d/%d p2_voice=%d both_forms=%d p2_always=%d",
+        g_cfg.splitAuto, g_cfg.p2MenuHide, g_cfg.effectGuard, g_cfg.lowHpBeep, g_cfg.p2GaugeX, g_cfg.p2GaugeScale, g_cfg.healProbe, g_cfg.p2Sync, g_cfg.p2Revive, g_cfg.p2ReviveSec, g_cfg.shareHeals, g_cfg.p2Look, g_cfg.p2BookPage, g_cfg.p2Marker, g_cfg.p2MarkerSize, g_cfg.p2Voice[0] != 0, g_cfg.bothForms, g_cfg.p2Always);
     return true;
 }
 

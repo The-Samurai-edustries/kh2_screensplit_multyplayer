@@ -116,7 +116,18 @@ static uintptr_t PictureBefore(uintptr_t mgr, uintptr_t obj) {
     return 0;
 }
 
+// Reticles in the middle of cutscenes (seen by the players, 2026-12-29). A scene hides the HUD groups that are there when it starts, but
+// player 2 goes on aiming, and a reticle made after that would be a new, visible one. So no reticle is drawn while an event runs and
+// player 1's gauge is hidden or gone. Events that leave the HUD on (in the middle of a fight) keep their reticles.
+bool InScene() { return Global<uintptr_t>(0x142a11478) && !HudVisible(); }
+
 static void h_LockOnDraw(uintptr_t spr) {
+    if (InScene()) {
+        static int n = 0, last = -1000;
+        if (g_frame - last > 600 && n++ < 20) Log("mira durante una escena: no se dibuja (%s)", party::P2Sora() ? "P2 en la zona" : "P2 fuera");
+        last = g_frame;
+        return;
+    }
     uintptr_t image = Global<uintptr_t>(kImage);
     if (!g_obj || spr != g_obj || !image) { o_LockOnDraw(spr); return; }
     uintptr_t before = PictureBefore(g_mgr, spr);

@@ -76,16 +76,18 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
 
 ## Good to know
 
-- This is an alpha (version **0.47-edustries.53**), so save often.
-- Player 2 has to sit out the fights where Sora is alone: Twilight Thorn, Axel, Jafar on the carpet, Sephiroth, Roxas,
-  Luxord and Xemnas (the fight before the last one).
+- This is an alpha (version **0.47-edustries.54**), so save often.
+- Player 2 no longer needs a party member: they are there in the fights where Sora is alone too (Twilight Thorn, Axel, Sephiroth, Roxas,
+  Luxord, Xemnas), and in shops and towers. Not on the carpet (Genie Jafar), in vehicles or in Atlantica. `p2_always=0` in `kh2coop.ini`
+  turns it off. The idea comes from TCM-Murray's online co-op mod; the code here is our own.
 - Riku has no Dark Aura for player 2 yet.
 - Tested on one PC, with the Steam version named below. Other setups may behave differently.
 - Bots played all 56 boss fights, with player 2 wherever player 2 can join, on builds .46 and .47. Build .48 only changed the Final Xemnas fight and
   who can start a team Limit. Build .49 only adds player 2's own models, and .50 has them ready in every area.
   Build .51 fixes player 2's Triangle during team Limits and in Cerberus' bite, and .52 makes
   player 2's HP gauge smaller (`p2_gauge_scale` in `kh2coop.ini` sets the size, 1.0 = as big as player 1's).
-  Build .53 brings back player 1's own view in split screen (**F8**).
+  Build .53 brings back player 1's own view in split screen (**F8**). Build .54 lets player 2 play without a party member, and hides
+  the lock-on reticle and player 2's HP gauge in cutscenes.
 
 ## Get it
 

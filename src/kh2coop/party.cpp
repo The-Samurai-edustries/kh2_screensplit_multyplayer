@@ -181,9 +181,23 @@ static bool OutfitResident(uint32_t id) {
 
 static bool g_inObjPreload = false;   // resolving a party slot for a preload (the outfit is requested, not spawned)
 
+// E-Dustries: player 2 without a party slot (p2_always). Player 2 used to exist only in the place of a party member, so in the areas
+// where Sora is alone (solo bosses, shops, towers) there was no player 2. Two kinds of those: the party is "nobody" (this function
+// returns 0) or it has names but the area never places them. There, player 2 is made right after player 1, in the same step
+// (h_SpawnFromEntry), which is when and in which order every normal area makes them. Idea of a second player that comes with player
+// 1's own spawn, not with a partner's: TCM-Murray's online co-op mod; the way it is done here is our own.
+static bool g_forceSlot;     // player 2 is being loaded or made for an area without a place for them
+static bool g_withoutSlot;   // the living player 2 stands in nobody's place: the slot is its member's again
+static bool g_shuttingDownNow();
+static bool AlwaysHere() {
+    // Not in Atlantica (world 11): swimming and the songs, with their own controls and screens.
+    return g_cfg.p2Always && g_cfg.secondSora && Global<uint8_t>(0x140717008) != 11 && !friendctl::RikuFight() && !g_shuttingDownNow();
+}
+
 static uint32_t h_PartySlotObjId(int slot) {
     uint32_t id = o_PartySlotObjId(slot);
-    if (!g_coopMode || slot != kGoofySlot || !id) return id;
+    if (!g_coopMode || slot != kGoofySlot) return id;
+    if (!g_forceSlot && (!id || g_withoutSlot && P2Sora() && kh2::IsLiveSora(kh2::Player()))) return id;
     uint32_t soraId = GameFn<uint32_t (*)(int)>(0x140405190)(Persist().p2Form) & 0xFFFF;   // in player 2's form
     // E-Dustries: player 2's outfit. A zone load's preload (no live player 1 yet) requests it; a spawn only gets it once
     // it is in memory. Anything else stays normal Sora (always resident: player 1 is Sora).
@@ -269,6 +283,7 @@ static void h_SlotWriteBack(uint8_t* slot) {
 // ObjPreload (0x1403e0460(id, priority, x)) of Goofy's party slot (0x237) in coop mode resolves to the second
 // Sora, so the slot's real member would never be loaded — and events, or player 2 leaving, spawn it by other
 // paths. Both are preloaded: the member (resolved with coop mode off) and the second Sora.
+static const uint32_t kPlayerId = 0x236, kPartySlot1Id = 0x237;   // the area's placeholders: player 1, party slot 1
 using ObjPreloadFn = void (*)(uint32_t id, uint32_t priority, int x);
 static ObjPreloadFn o_ObjPreload;
 
@@ -323,7 +338,7 @@ static void GrowSoraRoom(uint32_t bytes) {
 // comes along with every area that has a place for player 2, unless the area is known to be short of file memory.
 static bool OutfitForLater() {
     uint32_t baseId = BaseId();
-    return !g_coopMode && g_cfg.secondSora && P2LookId(baseId) != baseId && o_PartySlotObjId(kGoofySlot) && !friendctl::RikuFight() &&
+    return !g_coopMode && g_cfg.secondSora && P2LookId(baseId) != baseId && (g_forceSlot || o_PartySlotObjId(kGoofySlot)) && !friendctl::RikuFight() &&
            forms::Fits(kOutfitRoom);
 }
 
@@ -348,14 +363,31 @@ static void EndFormInNewWorld() {
     Persist().p2Form = 0;
 }
 
+static bool g_aloneLoaded;            // player 2's files were asked for in this load, without a party slot ...
+static uint8_t g_aloneArea[10];       // ... for this area (world, room, door, its three programs): a scene without a player can come before the next one
 static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     if (!kh2::Player()) EndFormInNewWorld();
+    if (kh2::Player()) g_aloneLoaded = false;
+    if (((id & 0xfffffff) == kPlayerId || (id & 0xfffffff) == kPartySlot1Id) && !g_forceSlot && !o_PartySlotObjId(kGoofySlot) &&
+        !kh2::IsLiveSora(kh2::Player()) && AlwaysHere()) {
+        // An area without a party: nobody asks for player 2's files, so they come along with player 1's. Once per load: an area names
+        // player 1 in several lists, and the room for the files is counted from the first time.
+        o_ObjPreload(id, priority, x);
+        const void* area = &Global<uint8_t>(0x140717008);
+        if ((id & 0xfffffff) != kPlayerId || g_aloneLoaded && !memcmp(g_aloneArea, area, sizeof(g_aloneArea))) return;
+        g_aloneLoaded = true;
+        memcpy(g_aloneArea, area, sizeof(g_aloneArea));
+        g_forceSlot = true;
+        h_ObjPreload(kPartySlot1Id, priority, x);
+        g_forceSlot = false;
+        return;
+    }
     bool later = false;
     if ((id & 0xfffffff) == 0x237 && !kh2::IsLiveSora(kh2::Player())) {
         later = OutfitForLater();
         SetSoraRoom(later || g_coopMode && P2LookId(BaseId()) != BaseId());
     }
-    if ((id & 0xfffffff) == 0x237 && g_coopMode) {
+    if ((id & 0xfffffff) == 0x237 && g_coopMode && !g_forceSlot) {
         g_coopMode = false;
         o_ObjPreload(id, priority, x);
         g_coopMode = true;
@@ -806,6 +838,7 @@ static void* h_SoraCtor(void* self, void* objentry, int form, uint64_t p4, void*
     if (!g_pendingP2 || !kh2::IsLiveSora(sora) || sora == (uintptr_t)self || (uintptr_t)_ReturnAddress() == VA(kFormCtorReturn))
         return o_SoraCtor(self, objentry, form, p4, pos, yaw);
     g_pendingP2 = false;
+    g_withoutSlot = g_forceSlot;
     g_inP2Ctor = true;
     void* r;
     {
@@ -1135,8 +1168,6 @@ static void MoveReferences(uintptr_t from, uintptr_t to) {
 // Objects not spawned from an entry (e.g. a member brought back by RestoreParty when a form ends) get the
 // party slot's member through the generic spawn the entry path uses (SpawnObject 0x1403df930(id, pos, yaw)),
 // with the party slot's pseudo id (0x237 = slot 1, resolved by PartySlotObjId).
-static const uint32_t kPartySlot1Id = 0x237;
-
 static uintptr_t SpawnPartySlotAt(const float* where, float yaw, uint32_t slotId) {
     float pos[4] = {where[0], where[1], where[2], 0};
     return GameFn<uintptr_t (*)(uint32_t, float*, float)>(0x1403df930)(slotId, pos, yaw);
@@ -1237,6 +1268,7 @@ static void SoraToGoofy(uintptr_t sora) {
     DestroyObject(sora);   // player 2's destroy path (h_SoraDestroy)
     g_p2Sora = 0;
     Persist().p2Form = 0;  // player 2 comes back in base form
+    if (std::exchange(g_withoutSlot, false)) { Log("Sora P2 se va; no estaba en el lugar de nadie"); return; }
     int slot = MissingSlot();
     if (!slot) { Log("Sora P2 se va; no falta nadie del grupo"); return; }
     if (AbsorbedByPlayer1Form(slot)) return;
@@ -1251,6 +1283,72 @@ static void SoraToGoofy(uintptr_t sora) {
 
 static volatile bool g_shuttingDown = false;
 static volatile int g_shutdownFrame;   // E-Dustries: frame the unload started
+static bool g_shuttingDownNow() { return g_shuttingDown; }
+
+// E-Dustries: player 2 next to player 1 (p2_always, see h_PartySlotObjId). slotless = in nobody's place.
+static uintptr_t SpawnBeside(const float* where, float yaw, bool slotless) {
+    float pos[3] = {where[0] + 60.0f * cosf(yaw), where[1], where[2] - 60.0f * sinf(yaw)};   // a step to the side: on one spot the two push each other away
+    g_forceSlot = slotless;
+    uintptr_t o = SpawnPartySlotAt(pos, yaw, kPartySlot1Id);
+    g_forceSlot = false;
+    if (!o) g_pendingP2 = false;
+    return o;
+}
+
+// Will this group of the area place party slot 1 itself? (group +8: its list, count at +4, entries of 0x40 bytes from +0x2c)
+static bool GroupBringsSlot1(uintptr_t group) {
+    uintptr_t list = group ? Field<uintptr_t>(group, 8) : 0;
+    if (!list || !o_PartySlotObjId(kGoofySlot)) return false;
+    for (int i = 0; i < Field<uint16_t>(list, 4); i++)
+        if ((Field<uint32_t>(list, 0x2c + i * 0x40) & 0xfffffff) == kPartySlot1Id) return true;
+    return false;
+}
+
+using SpawnFromEntryFn = uintptr_t (*)(uint32_t* entry, uintptr_t group);
+static SpawnFromEntryFn o_SpawnFromEntry;
+static uintptr_t h_SpawnFromEntry(uint32_t* entry, uintptr_t group) {
+    const bool player = (*entry & 0xfffffff) == kPlayerId;
+    uintptr_t o = o_SpawnFromEntry(entry, group);
+    if (!player || !g_coopMode || !AlwaysHere() || !kh2::IsLiveSora(o) || o != kh2::Player()) return o;
+    uintptr_t p2 = P2Sora();
+    if (p2 && !OnItsWayOut(p2) || GroupBringsSlot1(group)) return o;
+    const float* e = reinterpret_cast<const float*>(entry);
+    float yaw = GameFn<float (*)(float)>(0x1403b6f20)(3.14159274f - e[5]);   // as the game turns an entry's rotation around
+    p2 = SpawnBeside(e + 1, yaw, true);
+    Log("zona %d/%d sin sitio para P2: %s", Global<uint8_t>(0x140717008), Global<uint8_t>(0x140717009), p2 ? "aparece con el jugador 1" : "no se ha podido crear");
+    return o;
+}
+
+// Player 1 as the normal Sora of this world (not a carpet, a Light Cycle, the last ship ...).
+static bool IsPlainSora(uintptr_t o) {
+    return ObjIdOf(o) == (GameFn<uint32_t (*)(int)>(0x140405190)(Field<int32_t>(o, 0xde0)) & 0xffff);
+}
+
+// Joined in the middle of an area that has nobody whose place player 2 could take: player 2 appears next to player 1, once player 1
+// has been standing around for a second and nothing is running. A partner waiting inside player 1's Drive form gives up its
+// place as Goofy does: leaving brings it back the usual way.
+static void JoinBesideP1() {
+    static uintptr_t last;
+    static int settled;
+    uintptr_t p1 = kh2::Player();
+    const int32_t* status = Field<const int32_t*>(p1, kh2::obj::Status);
+    if (p1 != last || Global<uintptr_t>(0x142a11478)) { last = p1; settled = 0; }   // another Sora, or an event is running
+    if (settled < 60) { settled++; return; }
+    if (!AlwaysHere() || !IsPlainSora(p1) || !status || status[0] <= 0 || OnItsWayOut(p1) || !kh2::InIdleAction(p1)) return;
+    settled = 0;   // not again on the next frame if it can't be
+    int& waiting = Global<int32_t>(0x142ae9790);
+    uint32_t* list = &Global<uint32_t>(0x142ae9788);
+    bool slotless = true;
+    if (waiting > 0) {
+        uint32_t goofy = GameFn<uint32_t (*)(int)>(0x1403e31c0)(3);
+        int i = waiting > 1 && list[1] == goofy ? 1 : 0;
+        if (i == 0 && waiting > 1) list[0] = list[1];
+        waiting--;
+        slotless = false;
+    }
+    uintptr_t p2 = SpawnBeside(kh2::Pos(p1), Field<float>(p1, kh2::obj::Yaw), slotless);
+    Log("P2 se une junto al jugador 1 (%s): %llx", slotless ? "sin hueco" : "en el lugar del absorbido", p2 ? Rel(p2) : 0);
+}
 
 static void FollowJoin() {
     bool want = input::Joined() && g_cfg.secondSora && !g_shuttingDown && !friendctl::RikuFight();
@@ -1292,8 +1390,8 @@ static void FollowJoin() {
     }
     g_coopMode = true;   // spawns in Goofy's slot from now on (zone loads)
     // No member in Goofy's slot here: the area has no party (e.g. towns, Yen Sid's tower, cutscene areas) or the
-    // member is absorbed by player 1's form. Player 2's Sora appears where the game brings the party in — a
-    // Sora forced into an area without one breaks it (its scripts and 2D layouts do not expect it).
+    // member is absorbed by player 1's form. Without p2_always player 2's Sora appears where the game brings the party in.
+    if (g_cfg.p2Always) JoinBesideP1();
 }
 
 // ---------------------------------------------------------------- frame
@@ -1589,6 +1687,7 @@ static int h_StatChangeM(uintptr_t self, uintptr_t obj, int amount, int index, b
 }
 
 void Frame() {
+    if (kh2::Player()) g_aloneLoaded = false;
     WatchFormWorld();
     LimitLog();
     HpWatchFrame();
@@ -1655,6 +1754,8 @@ bool Install() {
         && CheckBytes(0x1403aa4f0, "40534883ec20488bd9e822b6000083f8")    // E-Dustries: in a Drive form
         && Hook("ItemHealOne", 0x1403c4b80, "48895c240848896c2410488974241848", (void*)h_ItemHealOne, (void**)&o_ItemHealOne)   // E-Dustries
         && Hook("SlotWriteBack", 0x1403c2120, "40534883ec20488bd98b8950020000e8", (void*)h_SlotWriteBack, (void**)&o_SlotWriteBack)
+        && Hook("SpawnFromEntry", 0x1403fe590, "48895c24084889742410574883ec30f3", (void*)h_SpawnFromEntry, (void**)&o_SpawnFromEntry)   // E-Dustries
+        && CheckBytes(0x1403b6f20, "4883ec380f57c90f297424200f28d00f")    // E-Dustries: angle into range
         && Hook("ObjPreload", 0x1403e0460, "48895c24104889742418574883ec208b", (void*)h_ObjPreload, (void**)&o_ObjPreload)
         && CheckBytes(0x1403e0660, "40535557415541574883ec30458be941")    // E-Dustries: ObjLoad
         && Hook("WeaponSwap", 0x1403d59c0, "44894c242048894c2408535657415441", (void*)h_WeaponSwap, (void**)&o_WeaponSwap)   // E-Dustries

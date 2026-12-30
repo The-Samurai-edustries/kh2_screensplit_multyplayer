@@ -242,7 +242,9 @@ static void h_Hud2DTask(intptr_t task) {
     }
     // Player 2 left in this area: the gauge stops updating, but its pieces are 2D objects of their own that went on being
     // drawn as they last were (seen in .33). Skipped here, they are not put in the frame's draw chain.
-    if (!p2 && g_gauge2 && o > g_gauge2 && o < g_gauge2 + kGaugeSize) return;
+    // The same while a scene hides player 1's gauge: a scene only hides what is there when it starts, and player 2's was made later
+    // or shown again by Frame, so it stayed on the screen over the bosses' entrances (seen in .54).
+    if ((!p2 || marker::InScene()) && g_gauge2 && o > g_gauge2 && o < g_gauge2 + kGaugeSize) return;
     if (cmdmenu::OwnsHudObject(o)) {   // P2's command menu pieces run in P2's HUD context
         // E-Dustries: one shared screen = one command menu on screen (P1's).
         //  p2_menu_hide=1: the piece updates as usual, then is taken back out of the manager's per-frame

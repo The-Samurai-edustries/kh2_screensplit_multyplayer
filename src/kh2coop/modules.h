@@ -98,6 +98,7 @@ void Shutdown();
 
 // ---------------------------------------------------------------- off-screen marker for player 2 (marker.cpp)
 namespace marker {
+bool InScene();   // an event is running and hides player 1's HUD
 bool Install();
 void Frame();
 void Forget();     // the battle HUD goes away and takes the marker with it

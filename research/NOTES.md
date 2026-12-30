@@ -206,6 +206,16 @@ F1 modos de composición, F9 flush DMA manual, F10 activar/desactivar fix de ín
 - Si P2 está unido sin Goofy ni Sora P2 (y nada lo absorbe), el Sora P2 aparece junto a P1 al asentarse la zona.
 - El indicador de P2 se oculta (flag Obj2D 2) cuando no hay Sora P2.
 
+- P2 sin hueco (`p2_always`, .54, probado en el juego 2026-12-29). Confirmado en nuestro exe (Steam):
+  - SpawnFromEntry 0x1403fe590(entry, group), 7 llamadas. group+8 -> cabecera (u16 en +4 = número de entradas; entradas de 0x40 desde +0x2c: id +0,
+    pos +4, rot +0x10). Las listas normales traen 0x236, 0x237, 0x238 en ese orden: P2 se crea justo después de P1 y es el orden del juego.
+  - 0x236 no pasa por el presupuesto (0x1403a1f00, límite 0x142a0f7dc, usado 0x142a0f830); 0x237 sí, y un Sora cuesta 0.
+  - Los archivos de P2 se piden con los de P1 una sola vez por carga: pedirlos dos veces reinicia el sitio ampliado.
+  - En medio de una zona: P1 quieto, 60 fotogramas asentados, sin evento, a 60 unidades de P1.
+- Escenas: el juego oculta el HUD por grupos (0x140166bd0, flag 2 en cada objeto). Las piezas del indicador son objetos propios con su propio flag:
+  poner el flag solo en el indicador no oculta nada. `marker::InScene()` = evento (0x142a11478) y el indicador de P1 oculto.
+  El golpe final a cámara lenta también es un evento, pero con el HUD puesto y los jugadores aún pegando: ahí la mira se queda.
+
 - PENDIENTE: al continuar tras morir, P2 conserva su forma (el juego restaura su punto de control de la partida,
   no los datos propios de P2). Buscar el guardado/restauración del punto de control y hacer lo mismo con P2.
 - Las teclas del mod solo cuentan con la ventana del juego activa (antes, escribir en otra ventana activaba el
