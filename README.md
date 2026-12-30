@@ -79,7 +79,7 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
 - This is an alpha (version **0.47-edustries.54**), so save often.
 - Player 2 no longer needs a party member: they are there in the fights where Sora is alone too (Twilight Thorn, Axel, Sephiroth, Roxas,
   Luxord, Xemnas), and in shops and towers. Not on the carpet (Genie Jafar), in vehicles or in Atlantica. `p2_always=0` in `kh2coop.ini`
-  turns it off. The idea comes from TCM-Murray's online co-op mod; the code here is our own.
+  turns it off. The idea has a proper thank-you under "Who made this".
 - Riku has no Dark Aura for player 2 yet.
 - Tested on one PC, with the Steam version named below. Other setups may behave differently.
 - Bots played all 56 boss fights, with player 2 wherever player 2 can join, on builds .46 and .47. Build .48 only changed the Final Xemnas fight and
@@ -114,6 +114,12 @@ Please report problems with this build here, not to AlphaReisa.
 - **AlphaReisa**: the original mod, and the reason any of this exists.
 - **Samurai (E-Dustries)**: this build, December 2026, made with Claude.
 - **Shizue**: player 2, and the one who finds the bugs.
+
+**Thanks to**
+
+- **TCM-Murray**, whose [online co-op mod](https://github.com/TCM-Murray/Kingdom-Hearts-II-Coop-Multiplayer) (GPL v3) shows player 2 in the fights
+  Sora has to do alone. Seeing that made us try it in split screen. We took the idea and wrote our own code. Want to play online? Go look at theirs.
+- **Tsuda Kageyu** and **Vyacheslav Patkov**, for MinHook and its disassembler, which this mod runs on ([notices](THIRD_PARTY_NOTICES.md)).
 
 > *AI helped make this mod, go make better ones.*
 
