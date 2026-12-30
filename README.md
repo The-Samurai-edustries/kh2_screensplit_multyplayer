@@ -89,8 +89,10 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
 
 ## Get it
 
+**Rather watch? [The setup video](https://youtu.be/xVazhVHA-Zs)** shows every step in 3 minutes: install, joining and split screen.
+
 1. **[Download the latest version](https://github.com/The-Samurai-edustries/kh2_screensplit_multyplayer/releases/latest)** (`KH2-Co-op-....zip`) and unzip it.
-2. Close the game. Copy the 3 files from `copy into the game folder` next to `KINGDOM HEARTS II FINAL MIX.exe`
+2. Close the game. Copy the 3 files from `copy into the game folder` into the folder that has `KINGDOM HEARTS II FINAL MIX.exe`
    (Steam: right-click the game, *Manage*, *Browse local files*).
 3. Start the game. Player 2 holds **LB + RB** (L1 + R1) for one second to join.
 
