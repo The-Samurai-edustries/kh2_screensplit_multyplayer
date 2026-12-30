@@ -192,10 +192,10 @@ static void h_DrawTeardown() {
     o_DrawTeardown();
 }
 
-// Where P2's menu goes: the right half in split screen; on a shared screen with p2_menu_hide=3, above P1's.
+// Where P2's menu goes: the right half in split screen (top and bottom: its usual place, hud.cpp fits it into the lower half); on a shared screen with p2_menu_hide=3, above P1's.
 static bool Floating() { return g_cfg.p2MenuHide == 3 && !split::Running(); }
 static void h_SetPos(uintptr_t sprite, int x, int y) {
-    if (g_context) { bool f = Floating(); x += f ? g_cfg.p2MenuX : kHalfScreen; y += f ? g_cfg.p2MenuY : 0; }
+    if (g_context) { bool f = Floating(); x += f ? g_cfg.p2MenuX : split::Stacked() ? 0 : kHalfScreen; y += f ? g_cfg.p2MenuY : 0; }
     o_SetPos(sprite, x, y);
 }
 
@@ -355,6 +355,9 @@ bool OwnsHudObject(uintptr_t o) {
     int group = o ? Field<int32_t>(o, 0x14) : 0;
     return g_block && (group == 1 + kGroupOffset || group == 2 + kGroupOffset);
 }
+
+// Player 1's menu: the game's own groups.
+bool IsP1Menu(uintptr_t o) { return o && IsMenuGroup(Field<int32_t>(o, 0x14)); }
 
 bool Install() {
     Block* b = static_cast<Block*>(Persist().cmdMenu);

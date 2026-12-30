@@ -443,7 +443,7 @@ void Frame() {
     WatchP2Mp();
     LogXInputUsers();
     if (g_traceFrames > 0) g_traceFrames--;
-    if (KeyPressed(VK_F5)) { g_traceFrames = 2; Log("traza MapDraw de un frame"); }
+    if (KeyPressed(VK_F6)) { g_traceFrames = 2; Log("traza MapDraw de un frame"); }
     if (KeyPressed(VK_F4)) { g_breakIdx = g_breakIdx == 1 ? -1 : g_breakIdx + 1; Log("romper MapDraw en pase %d", g_breakIdx); }
     if (KeyPressed(VK_F3)) {
         uintptr_t s = VA(kh2::CamBank);

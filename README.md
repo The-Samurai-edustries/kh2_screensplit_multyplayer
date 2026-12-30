@@ -87,7 +87,8 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
   Build .51 fixes player 2's Triangle during team Limits and in Cerberus' bite, and .52 makes
   player 2's HP gauge smaller (`p2_gauge_scale` in `kh2coop.ini` sets the size, 1.0 = as big as player 1's).
   Build .53 brings back player 1's own view in split screen (**F8**). Build .54 lets player 2 play without a party member, and hides
-  the lock-on reticle and player 2's HP gauge in cutscenes.
+  the lock-on reticle and player 2's HP gauge in cutscenes. Build .55 adds a top and bottom split: **F5** swaps while the screen is split
+  (`split_layout`, `split_zoom` and `split_hud_scale` in `kh2coop.ini`).
 
 ## Get it
 
@@ -200,6 +201,7 @@ To uninstall, delete `dinput8.dll`, `kh2coop_core*.dll`, `kh2coop.ini` and `kh2c
 | Player 2 joins / leaves | Hold **LB + RB** for 1 second on the second controller |
 | Player 2 camera | Right stick of the second controller |
 | Toggle split screen by hand | **F8** (keyboard, game window focused) |
+| Swap side by side / top and bottom | **F5** (while the screen is split) |
 
 Player 2's Sora appears wherever the game brings the party (Donald and Goofy). In areas without a party
 (towns, some story locations) player 2 waits and comes back in the next area with a party.
@@ -211,7 +213,7 @@ Player 2's Sora appears wherever the game brings the party (Donald and Goofy). I
 ```ini
 [keys]
 split=F8        ; toggle split screen by hand
-repair=F7       ; developer use
+split_layout=F5 ; side by side or top and bottom, while split
 
 [coop]
 second_sora=1   ; 1: player 2 plays a second Sora (default), 0: player 2 controls Goofy (legacy)

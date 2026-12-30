@@ -6,11 +6,12 @@
 // ---------------------------------------------------------------- split screen (split.cpp)
 namespace split {
 bool Install();
-void Frame();          // F8 toggle, keep the dual-camera mode alive
+void Frame();          // F8 toggle, F5 layout, keep the dual-camera mode alive
 void Shutdown();       // back to single camera (called from the loader thread, hooks still on)
 void ShutdownAfterHooks();  // restore projection matrices once hooks are disabled
 bool Running();        // dual-camera render mode active
 bool Wanted();
+bool Stacked();        // split, player 1 on top and player 2 below
 void BeginP2View();   // camera 2 current while player 2's object updates
 void EndP2View();
 bool P2CameraForward(float& fx, float& fz);   // camera 2 view direction in XZ (unit); false if not set up
@@ -122,6 +123,7 @@ void Adopt(uintptr_t p2);        // a second Sora still on P1's menu (core reloa
 void Enter();                    // P2's HUD context on (nests)
 void Leave();
 void SetInP1Update(bool on);
+bool IsP1Menu(uintptr_t o);        // a piece of player 1's command menu
 bool OwnsHudObject(uintptr_t o);
 bool Choosing();                 // player 2 has a submenu or the shortcuts open
 void PlaceRoot(uintptr_t o);     // the menu's root sprite, placed for the current screen (split or shared)

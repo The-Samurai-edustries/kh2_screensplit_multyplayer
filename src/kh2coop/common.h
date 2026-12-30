@@ -42,9 +42,12 @@ bool KeyDown(int vk);
 // ---------------------------------------------------------------- config (kh2coop.ini next to the game exe)
 struct Config {
     int  keySplit    = VK_F8;   // toggle split screen
-    int  keyRepair   = VK_F7;   // re-bind globals for a P2 Sora that existed before a core reload
+    int  keyLayout   = VK_F5;   // E-Dustries: split screen side by side <-> top and bottom
     bool secondSora  = true;    // player 2 plays a second Sora (false: player 2 controls Goofy)
     bool splitAuto   = false;   // E-Dustries: player 2 joining turns split screen on ([coop] split_auto=1)
+    int  splitLayout = 0;       // E-Dustries: the layout the split starts with: 0 side by side, 1 top and bottom
+    float stackedZoom = 0.55f;  // E-Dustries: top and bottom: 1 = as near as the normal picture, smaller = further away
+    float stackedHud = 0.7f;    // E-Dustries: size of both players' menus and gauges when the split is top and bottom
     int  p2MenuHide  = 1;       // E-Dustries: hide P2's command menu while the screen isn't split (0 off, 1, 2; 3: shown while P2 is choosing)
     int  p2MenuX     = 0;       // E-Dustries: p2_menu_hide=3: P2's menu, from the place of P1's (HUD units; negative y = higher)
     int  p2MenuY     = -162;

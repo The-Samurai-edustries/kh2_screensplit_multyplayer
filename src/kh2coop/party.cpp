@@ -1422,24 +1422,6 @@ static void FindP2Sora() {
     }
 }
 
-// Re-bind the known globals and give an already-spawned P2 its own status slot (after a core reload).
-static void RepairExisting() {
-    uintptr_t p1 = kh2::Player(), p2 = P2Sora();
-    if (!p1 || !p2) return;
-    RepairP1Pointers(p1, p2);
-    if (Field<uintptr_t>(p2, kh2::obj::Status) != Field<uintptr_t>(p1, kh2::obj::Status)) return;
-    uint32_t* old = Field<uint32_t*>(p2, kh2::obj::Status);
-    g_inP2Ctor = true;
-    uint32_t* slot = h_StatusSlotFor((int)old[0x98]);
-    g_inP2Ctor = false;
-    if (!slot || slot == old) return;
-    GameFn<void (*)(uint32_t*, void*)>(0x1403c1d90)(slot, nullptr);   // stats from save data
-    slot[0x9a] = kh2::PtrToHandle(reinterpret_cast<void*>(p2));
-    Field<uint32_t*>(p2, kh2::obj::Status) = slot;
-    if (old[0x99] > 0) old[0x99]--;
-    Log("Sora P2 con ficha propia (HP %u/%u)", slot[0], slot[1]);
-}
-
 // E-Dustries heal probe 2: player 2's Potion heals player 1. While player 2 exists, a hardware write
 // watchpoint (DR0, game thread) sits on player 1's HP (status slot +0); every new writer chain is logged
 // once with the HP change, so the item heal's code shows up. Off with heal_probe=0; cleared on unload.
@@ -1696,7 +1678,6 @@ void Frame() {
     DownWatchFrame();
     if (g_repairFrames > 0) { g_repairFrames--; RepairP1Pointers(g_repairP1, P2Sora()); }
     FollowJoin();
-    if (KeyPressed(g_cfg.keyRepair)) RepairExisting();
 }
 
 // Core unload (loader thread): player 2 leaves first, on the game thread, so nothing of player 2's (its

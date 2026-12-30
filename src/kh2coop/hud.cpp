@@ -28,6 +28,8 @@
 // on a piece of player 2's gauge (HUD manager +0x70 = the object being drawn), those corners are pulled towards the gauge's
 // bottom right corner, after the game's own rounding. So everything shrinks as one picture, the ring's masks included.
 // In split screen P1's gauge moves half a screen left, into P1's half; P2's stays in the right half.
+// Split top and bottom (split::Stacked): both gauges and both command menus stay where the game puts them, and the same four
+// functions pull their corners towards the bottom right (gauge) or bottom left (menu) corner. Player 1's also go up half a screen.
 #include "modules.h"
 #include "game.h"
 
@@ -56,17 +58,37 @@ static void SetGaugeOffsetX(uintptr_t gauge, int x) { Field<int32_t>(gauge, kRoo
 static uintptr_t g_mgr2;   // the HUD manager that draws player 2's gauge (0 = none yet)
 static const float kCornerX = 1792.0f + 499.0f, kCornerY = 1840.0f + 399.0f;
 
-static bool DrawingSmall() {
-    if (!g_mgr2 || !g_gauge2 || g_cfg.p2GaugeScale == 1.0f || split::Running()) return false;
-    uintptr_t o = Field<uintptr_t>(g_mgr2, 0x70);
-    return o >= g_gauge2 && o < g_gauge2 + kGaugeSize;
+static const float kMenuX = 2048.0f - 341.0f + 5.0f, kMenuY = 1840.0f + 414.0f;   // the menus' bottom left corner
+static const float kHalfHeight = 208.0f;
+
+struct Fit { float x0, y0, scale, up; };   // pulled towards (x0, y0), then moved up
+static bool InGauge(uintptr_t o, uintptr_t gauge) { return gauge && o >= gauge && o < gauge + kGaugeSize; }
+static Fit GaugeFit(uintptr_t gauge, float scale, float up) {
+    const uintptr_t root = gauge + kRootSprite;
+    return {kCornerX + Field<int32_t>(root, 0x1dc) + Field<int32_t>(root, 0x1c0), kCornerY, scale, up};
 }
-static void ScaleCorners(float* v, int n) {   // a corner = 7 floats, x and y first
-    const uintptr_t root = g_gauge2 + kRootSprite;
-    const float x0 = kCornerX + Field<int32_t>(root, 0x1dc) + Field<int32_t>(root, 0x1c0), s = g_cfg.p2GaugeScale;
+// Does the piece being drawn get another size or place?
+static bool Refit(Fit& f) {
+    if (split::Stacked()) {
+        uintptr_t mgr = Global<uintptr_t>(kHudManager), o = mgr ? Field<uintptr_t>(mgr, 0x70) : 0, g1 = Global<uintptr_t>(kPlayerGauge);
+        const float s = g_cfg.stackedHud;
+        if (!o) return false;
+        if (InGauge(o, g1)) f = GaugeFit(g1, s, kHalfHeight);
+        else if (InGauge(o, g_gauge2)) f = GaugeFit(g_gauge2, s, 0.0f);
+        else if (cmdmenu::OwnsHudObject(o)) f = {kMenuX, kMenuY, s, 0.0f};
+        else if (cmdmenu::IsP1Menu(o)) f = {kMenuX, kMenuY, s, kHalfHeight};
+        else return false;
+        return true;
+    }
+    if (!g_mgr2 || !g_gauge2 || g_cfg.p2GaugeScale == 1.0f || split::Running()) return false;
+    if (!InGauge(Field<uintptr_t>(g_mgr2, 0x70), g_gauge2)) return false;
+    f = GaugeFit(g_gauge2, g_cfg.p2GaugeScale, 0.0f);
+    return true;
+}
+static void MoveCorners(const Fit& f, float* v, int n) {   // a corner = 7 floats, x and y first
     for (; n--; v += 7) {
-        v[0] = x0 + (v[0] - x0) * s;
-        v[1] = kCornerY + (v[1] - kCornerY) * s;
+        v[0] = f.x0 + (v[0] - f.x0) * f.scale;
+        v[1] = f.y0 + (v[1] - f.y0) * f.scale - f.up;
     }
 }
 using QuadFn = float* (*)(float* out, uint32_t color, float* uv0, float* xy0, float* uv1, float* xy1, int strip, int snap);
@@ -75,12 +97,14 @@ static QuadFn o_Quad;
 static CornerFn o_Corner[3];
 static float* h_Quad(float* out, uint32_t color, float* uv0, float* xy0, float* uv1, float* xy1, int strip, int snap) {
     float* end = o_Quad(out, color, uv0, xy0, uv1, xy1, strip, snap);
-    if (DrawingSmall()) ScaleCorners(out, 4);
+    Fit f;
+    if (Refit(f)) MoveCorners(f, out, 4);
     return end;
 }
 template <int I> static void h_Corner(float* out, void* packed) {
     o_Corner[I](out, packed);
-    if (DrawingSmall()) ScaleCorners(out, 1);
+    Fit f;
+    if (Refit(f)) MoveCorners(f, out, 1);
 }
 
 static bool IsPlayerGauge(uintptr_t o) { return o && Field<uintptr_t>(o, 0) == VA(kGaugePlayerVt); }
@@ -281,7 +305,7 @@ static void h_Hud2DTask(intptr_t task) {
 void Frame() {
     uintptr_t gauge1 = Global<uintptr_t>(kPlayerGauge);
     if (!gauge1) { g_gauge2 = g_mgr2 = 0; return; }   // no battle HUD
-    SetGaugeOffsetX(gauge1, split::Running() ? -kHalfScreen : 0);
+    SetGaugeOffsetX(gauge1, split::Running() && !split::Stacked() ? -kHalfScreen : 0);
     static bool searched = false;
     if (!g_gauge2 && !searched) {
         searched = true;

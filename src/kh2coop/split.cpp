@@ -4,6 +4,7 @@
 //  - Composite only the left half of the captured pass (camera 0 = P1); the right half shows camera 1.
 //  - Camera 1 = camera 0 translated by (P2 - P1), written at its commit.
 //  - Off-centre projection per pass so each player is centred in its half.
+//  - E-Dustries: F5 swaps between side by side and top and bottom (the same steps on the other axis).
 //  - The GS/VU DMA chain of a pass is interpreted at the start of the next section with the renderer's
 //    camera index taken from the CURRENT index; present the index of the pass that built the chain.
 #include "modules.h"
@@ -24,29 +25,37 @@ static int  g_startFrame = 0;
 bool Running() { return g_running; }
 bool Wanted() { return g_wanted; }
 
+static bool g_stacked = false;           // the layout: player 1 on top, player 2 below (changes only in Frame)
+bool Stacked() { return g_running && g_stacked; }
+
 // ---------------------------------------------------------------- projection shift
 // Projection bank: 0x184 bytes per camera index (row-vector 4x4 float matrices):
 //   +0x00 GS-space projection (screen centre 2048), +0x84 / +0xc4 / +0x104 clip-space projections,
 //   +0x144 NDC->GS viewport (half width at [0][0]). Off-centre shift: M[i][0] += k * M[i][3].
+// The same on column 1 moves the picture down (y points down here; half height at [1][1]). +0xc4 is the wide clip space: 2048 GS units per 1.
 static const int kProjMats[] = {0x00, 0x84, 0xc4, 0x104};
-struct ShiftMem { float written[4][4]; float orig[4][4]; bool valid; };
+struct ShiftMem { float written[2][4][4]; float orig[2][4][4]; bool valid; };
 static ShiftMem g_shift[2];
 
-static void ShiftProjection(int idx, float ndc) {
+// zoom (1 = the game's own view): both columns shrink around the screen's centre, so nothing is stretched.
+static void ShiftProjection(int idx, float ndc, float ndcY, float zoom = 1.0f) {
     uintptr_t proj = VA(kh2::ProjBank) + idx * 0x184;
     float halfW = Field<float>(proj, 0x144);   // GS pixels per NDC unit
+    float halfH = Field<float>(proj, 0x158);
     ShiftMem& m = g_shift[idx];
     for (int k = 0; k < 4; k++) {
         float* M = reinterpret_cast<float*>(proj + kProjMats[k]);
-        float scale = kProjMats[k] == 0x00 ? ndc * halfW : ndc;
-        for (int i = 0; i < 4; i++) {
-            float cur = M[i * 4 + 0];
+        float scale[2] = {kProjMats[k] == 0x00 ? ndc * halfW : ndc,
+                          kProjMats[k] == 0x00 ? ndcY * halfH : kProjMats[k] == 0xc4 ? ndcY * halfH / 2048.0f : ndcY};
+        for (int a = 0; a < 2; a++) for (int i = 0; i < 4; i++) {
+            float cur = M[i * 4 + a];
             // if the engine didn't rebuild this matrix since last frame, start from the unshifted value
-            float base = (m.valid && cur == m.written[k][i]) ? m.orig[k][i] : cur;
-            float v = base + scale * M[i * 4 + 3];
-            m.orig[k][i] = base;
-            m.written[k][i] = v;
-            M[i * 4 + 0] = v;
+            float base = (m.valid && cur == m.written[a][k][i]) ? m.orig[a][k][i] : cur;
+            float centre = kProjMats[k] == 0x00 ? 2048.0f * M[i * 4 + 3] : 0.0f;
+            float v = (zoom == 1.0f ? base : centre + (base - centre) * zoom) + scale[a] * M[i * 4 + 3];
+            m.orig[a][k][i] = base;
+            m.written[a][k][i] = v;
+            M[i * 4 + a] = v;
         }
     }
     m.valid = true;
@@ -58,8 +67,8 @@ static void UnshiftProjection(int idx) {
     uintptr_t proj = VA(kh2::ProjBank) + idx * 0x184;
     for (int k = 0; k < 4; k++) {
         float* M = reinterpret_cast<float*>(proj + kProjMats[k]);
-        for (int i = 0; i < 4; i++)
-            if (M[i * 4] == m.written[k][i]) M[i * 4] = m.orig[k][i];
+        for (int a = 0; a < 2; a++) for (int i = 0; i < 4; i++)
+            if (M[i * 4 + a] == m.written[a][k][i]) M[i * 4 + a] = m.orig[a][k][i];
     }
     m.valid = false;
 }
@@ -244,13 +253,14 @@ static void h_Composite() {
     if (g_running) Global<int32_t>(kh2::CamIndex) = 0;   // game logic keeps writing camera slot 0
 }
 
-// Sprite build: +0x08 u16 w, +0x0c s16 x, +0xd0 uv0, +0xe0 uv1 (u in low 32 bits).
-// While compositing keep the left half of the captured image on the left half of the screen.
+// Sprite build: +0x08 u16 w, +0x0a u16 h, +0x0c s16 x, +0x0e s16 y, +0xd0 uv0, +0xe0 uv1 (u in low 32 bits, v in high).
+// While compositing keep the left half (or the top half) of the captured image on that half of the screen.
 static void h_SpriteBuild(intptr_t spr) {
     if (!g_inComposite) { o_SpriteBuild(spr); return; }
-    uint16_t& w = Field<uint16_t>(spr, 0x08);
-    uint32_t& u0 = Field<uint32_t>(spr, 0xd0);
-    uint32_t& u1 = Field<uint32_t>(spr, 0xe0);
+    int v = g_stacked ? 1 : 0;   // cut the height instead of the width
+    uint16_t& w = Field<uint16_t>(spr, 0x08 + v * 2);
+    uint32_t& u0 = Field<uint32_t>(spr, 0xd0 + v * 4);
+    uint32_t& u1 = Field<uint32_t>(spr, 0xe0 + v * 4);
     uint16_t ow = w;
     uint32_t ou1 = u1;
     w = ow / 2;
@@ -259,6 +269,10 @@ static void h_SpriteBuild(intptr_t spr) {
     w = ow;
     u1 = ou1;
 }
+
+// Top and bottom: each half shows half the height of the normal picture. The exact middle cuts the players' feet off, so it shows
+// a part this much lower (1 = half a normal screen).
+static const float kLowerView = 0.25f;
 
 // Camera commit (runs once per pass with the pass's camera index).
 static void h_CamCommit() {
@@ -271,8 +285,9 @@ static void h_CamCommit() {
     }
     if (idx != 0 && idx != 1) return;
     g_lastPassIdx = idx;
-    if (g_running && g_active) ShiftProjection(idx, idx == 0 ? -0.5f : 0.5f);   // P1 left, P2 right
-    else UnshiftProjection(idx);
+    if (!g_running || !g_active) UnshiftProjection(idx);
+    else if (g_stacked) ShiftProjection(idx, 0.0f, (idx == 0 ? -0.5f : 0.5f) - kLowerView * g_cfg.stackedZoom, g_cfg.stackedZoom);   // P1 top, P2 bottom
+    else ShiftProjection(idx, idx == 0 ? -0.5f : 0.5f, 0.0f);   // P1 left, P2 right
 }
 
 static uint32_t h_FlushDma(char kick) {
@@ -313,6 +328,12 @@ void Frame() {
     if (KeyPressed(g_cfg.keySplit)) {
         g_wanted = !g_wanted;
         Log("split %s", g_wanted ? "ON" : "OFF");
+    }
+    static bool layoutRead = false;
+    if (!layoutRead) { layoutRead = true; g_stacked = g_cfg.splitLayout == 1; }
+    if (KeyPressed(g_cfg.keyLayout) && g_wanted) {   // nothing to swap on a shared screen
+        g_stacked = !g_stacked;
+        Log("split %s", g_stacked ? "arriba y abajo" : "lado a lado");
     }
     // The engine destroys the crossfade task on area changes / cutscenes: detect it and restart.
     if (g_running && g_frame - g_startFrame > 10 && Global<uintptr_t>(kh2::FadeTask) == 0) {
