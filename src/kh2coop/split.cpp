@@ -204,7 +204,9 @@ static void h_CrossfadeTick(intptr_t task) {
     bool current = Global<uintptr_t>(kh2::FadeTask) == (uintptr_t)task;
     if (current && g_running && g_active && DualCamera()) {   // split on: frozen
         total = remaining = kSplitTotal;                      // (also a crossfade of the game's that took over from ours)
-        Field<float>(task, 0x28) = 1.0f / kSplitTotal;
+        // how solid player 1's half is laid over the other view: this times the time left, 128 = fully (0x1401631e0 cuts off
+        // the fraction and stops at 128). 1.0f here (.33 to .52) left it see-through: only player 2's view was on the screen.
+        Field<float>(task, 0x28) = 128.5f / kSplitTotal;
         o_CrossfadeTick(task);
         return;
     }

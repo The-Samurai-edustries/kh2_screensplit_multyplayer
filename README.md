@@ -76,7 +76,7 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
 
 ## Good to know
 
-- This is an alpha (version **0.47-edustries.52**), so save often.
+- This is an alpha (version **0.47-edustries.53**), so save often.
 - Player 2 has to sit out the fights where Sora is alone: Twilight Thorn, Axel, Jafar on the carpet, Sephiroth, Roxas,
   Luxord and Xemnas (the fight before the last one).
 - Riku has no Dark Aura for player 2 yet.
@@ -85,6 +85,7 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
   who can start a team Limit. Build .49 only adds player 2's own models, and .50 has them ready in every area.
   Build .51 fixes player 2's Triangle during team Limits and in Cerberus' bite, and .52 makes
   player 2's HP gauge smaller (`p2_gauge_scale` in `kh2coop.ini` sets the size, 1.0 = as big as player 1's).
+  Build .53 brings back player 1's own view in split screen (**F8**).
 
 ## Get it
 
