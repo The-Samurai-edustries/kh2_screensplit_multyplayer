@@ -66,7 +66,10 @@ dibujaba con la cámara 0. Fix: hook FlushDma, poner kCamIndex = índice del úl
 mientras se ejecuta. No hacen falta ni las sombras del mapa ni el NOP de 0x1401a5337.
 Personajes van por vía directa (por pase) y por eso siempre salieron bien.
 
-Teclas debug core: F8 split, F7 girar cam1 180°, F6 prep con idx1, F5 traza MapDraw 1 frame,
+Arriba/abajo (.55, 2026-12-30): lo mismo en la columna 1 (y hacia abajo; media altura en +0x158; +0xc4 = 2048 unidades GS por 1), sprite de la composición
+cortado en alto (+0x0a, v en +0xd4/+0xe4). Zoom = encoger ambas columnas alrededor del centro. HUD: `Refit` en hud.cpp. En .55 F5 es la tecla de la disposición y F7 no existe.
+
+Teclas debug core (v0.9): F8 split, F7 girar cam1 180°, F6 prep con idx1, F5 traza MapDraw 1 frame,
 F4 romper vista de MapDraw en pase idx (-1/0/1), F3/F2 watchpoints hardware ranura 0/1 con traza de pila,
 F1 modos de composición, F9 flush DMA manual, F10 activar/desactivar fix de índice del renderer.
 
