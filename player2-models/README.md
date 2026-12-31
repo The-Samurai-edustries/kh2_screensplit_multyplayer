@@ -59,7 +59,8 @@ that: the other worlds' files cut the picture up differently.
 ## It doesn't work?
 
 - **Player 2 is still Sora:** press Build again and restart the game. The mod looks for `P2_` files only when the game starts. The file `kh2coop.log` in
-  the game folder says how many it found (`p2_look: 7 modelos propios`).
+  the game folder says how many it found (`p2_look: 7 modelos propios`). From build .57, if it says `0`, the same line names the folder it looked in:
+  that should be the `kh2\obj` folder inside OpenKH's `mod` folder, with your `P2_` files in it.
 - **Player 2 is Sora only in one area:** walk through a door. The model is loaded with the area.
 - **The `p2_look` setting does nothing:** right, player 2's own models replace it.
 - **Both players have the look:** the old mod is still ticked.

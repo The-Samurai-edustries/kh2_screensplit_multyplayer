@@ -2,7 +2,7 @@
 Drag the Sora mod's folder (the one with mod.yml) onto "Drag a Sora mod here.bat", or:  py -3 make_p2_mod.py MODFOLDER [OUTFOLDER]
 The new mod lands next to the old one. The old one is only read. By Samurai (E-Dustries), made with Claude."""
 import os, re, shutil, sys
-SORA = re.compile(r"^((?:remastered/)?obj/)P_((?:EX100(?:_(?:NM|XM|TR|WI))?(?:_(?:BTLF|MAGF|TRIF|ULTF|HTLF|KH1F))?)|LK100)(\.(?:mdlx|a\.\w+)(?:/.*)?)$")
+SORA = re.compile(r"^((?:remastered/)?obj/)P_((?:EX100(?:_(?:NM|XM|TR|WI))?(?:_(?:BTLF|MAGF|TRIF|ULTF|HTLF|KH1F))?)|LK100)(\.(?:mdlx|a\.\w+))((?:/.*)?)$", re.I)
 
 def plain(v):         # a yaml value without its quotes or the comment behind it
     v = v.strip(); m = re.match(r"""(["'])(.*?)\1\s*(?:#.*)?$""", v)
@@ -12,8 +12,8 @@ def value(text, key):
     m = re.search(r"^%s:[ \t]*(.*)$" % key, text, re.M)
     return plain(m[1]) if m else ""
 
-def assets(text):      # the part of mod.yml that matters here: [name, method, [sources]] per file
-    out = []; top = None
+def assets(text):      # the part of mod.yml that matters here: [names, method, [sources]] per file; "multi:" adds more names
+    out = []; top = None; section = ""
     for line in text.replace("\r\n", "\n").split("\n"):
         m = re.match(r"^(\s*)(-\s+)?(\w+):\s*(.*?)\s*$", line)
         if not m or line.lstrip().startswith("#"): continue
@@ -21,12 +21,12 @@ def assets(text):      # the part of mod.yml that matters here: [name, method, [
         if key == "assets" and not dash: top = -1; continue
         if top is None: continue
         if not dash and pad == 0 and out and key not in ("name", "method", "source"): break      # the next part of the file
-        if dash and (top == -1 or pad == top): top = pad; out.append(["", "copy", []])
+        if dash and (top == -1 or pad == top): top = pad; out.append([[], "copy", []])
         if not out: continue
         first = pad == top if dash else pad == top + 2
+        if first: section = key       # the asset's own key we are under: "source" or "multi"
         if key == "name":
-            if first: out[-1][0] = val.replace("\\", "/")
-            else: out[-1][2].append(val.replace("\\", "/"))
+            out[-1][0 if first or section == "multi" else 2].append(val.replace("\\", "/"))
         elif key == "method" and first: out[-1][1] = val.lower()
     return out
 
@@ -36,14 +36,15 @@ def make(src, dst=None):
     text = open(y, encoding="utf-8-sig").read(); dst = os.path.abspath(dst or src + " (player 2)")
     if os.path.exists(dst): return "There is already a folder %s\nDelete or rename it first." % dst
     todo, odd, gone = [], [], []
-    for name, method, source in assets(text):
-        m = SORA.match(name)
-        if not m: continue
-        if method != "copy" or len(source) != 1: odd.append(name); continue
-        f = os.path.normpath(os.path.join(src, source[0]))
-        if not f.startswith(src + os.sep): odd.append(name)
-        elif not os.path.isfile(f): gone.append(name)
-        else: todo.append((f, m[1] + "P2_" + m[2] + m[3]))
+    for names, method, source in assets(text):
+        for name in names:
+            m = SORA.match(name)
+            if not m: continue
+            if method != "copy" or len(source) != 1: odd.append(name); continue
+            f = os.path.normpath(os.path.join(src, source[0]))
+            if not f.startswith(src + os.sep): odd.append(name)
+            elif not os.path.isfile(f): gone.append(name)
+            else: todo.append((f, m[1].lower() + "P2_" + m[2].upper() + m[3].lower() + m[4]))
     looks = sorted({os.path.basename(n)[3:-5] for _, n in todo if n.startswith("obj/") and n.endswith(".mdlx")})
     if not looks: return "This mod doesn't replace Sora's model (P_EX100.mdlx and friends) in a way I can copy. Nothing was made."
     for f, n in todo: os.makedirs(os.path.dirname(os.path.join(dst, n)), exist_ok=True); shutil.copyfile(f, os.path.join(dst, n))

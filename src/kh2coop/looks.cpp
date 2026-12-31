@@ -93,24 +93,30 @@ static uintptr_t h_GetFileInfo(const char* path, const char* altBase) {
     return info;
 }
 
-// The mods folder of OpenKH's loader (panacea_settings.txt next to the game: mod_path=...), KH2's part of it.
-static bool ModFolder(char* out, size_t size) {
-    char path[MAX_PATH];
-    GetModuleFileNameA(nullptr, path, MAX_PATH);
-    char* slash = strrchr(path, '\\');
+// The mods folder of OpenKH's loader, KH2's part of it, found the way Panacea finds it: panacea_settings.txt next to the game,
+// UTF-8, the last mod_path= line that isn't empty; no such line (or no file) = mod in the game folder.
+static bool ModFolder(wchar_t* out, size_t size) {
+    wchar_t game[MAX_PATH];
+    DWORD len = GetModuleFileNameW(nullptr, game, MAX_PATH);
+    if (!len || len >= MAX_PATH) return false;
+    wchar_t* slash = wcsrchr(game, L'\\');
     if (!slash) return false;
-    strcpy_s(slash + 1, MAX_PATH - (slash + 1 - path), "panacea_settings.txt");
+    slash[1] = 0;
+    wchar_t settings[MAX_PATH + 32];
+    swprintf_s(settings, L"%spanacea_settings.txt", game);
+    char line[1024], mods[1024] = "mod";
     FILE* f = nullptr;
-    if (fopen_s(&f, path, "r") || !f) return false;
-    char line[512];
-    bool ok = false;
-    while (!ok && fgets(line, sizeof(line), f)) {
-        if (_strnicmp(line, "mod_path=", 9) != 0) continue;
-        line[strcspn(line, "\r\n")] = 0;
-        ok = sprintf_s(out, size, "%s\\kh2\\obj\\", line + 9) > 0;
+    if (!_wfopen_s(&f, settings, L"r") && f) {
+        while (fgets(line, sizeof(line), f)) {
+            line[strcspn(line, "\r\n")] = 0;
+            if (!strncmp(line, "mod_path=", 9) && line[9]) strcpy_s(mods, line + 9);
+        }
+        fclose(f);
     }
-    fclose(f);
-    return ok;
+    wchar_t wide[1024];
+    if (!MultiByteToWideChar(CP_UTF8, 0, mods, -1, wide, 1024)) return false;
+    bool full = wide[0] == L'\\' || wide[0] == L'/' || (wide[0] && wide[1] == L':');    // else: from the game folder
+    return swprintf_s(out, size, L"%s%s\\kh2\\obj\\", full ? L"" : game, wide) > 0;
 }
 
 static bool Start() {
@@ -123,19 +129,25 @@ static bool Start() {
 }
 
 bool Install() {
-    char folder[600];
+    wchar_t folder[1400];
     int n = 0;
-    if (ModFolder(folder, sizeof(folder)))
+    if (!ModFolder(folder, _countof(folder))) folder[0] = 0;
+    else
         for (int r = 0; r < kRows; r++)
             for (int f = 0; f < kForms; f++) {
                 if (!kNames[r][f]) continue;
-                char file[700];
-                sprintf_s(file, "%sP2_%s.mdlx", folder, kNames[r][f]);
-                DWORD a = GetFileAttributesA(file);
+                wchar_t file[1500];
+                swprintf_s(file, L"%sP2_%hs.mdlx", folder, kNames[r][f]);
+                DWORD a = GetFileAttributesW(file);
                 g_have[r][f] = a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
                 n += g_have[r][f];
             }
-    if (!n) return true;             // no own models: nothing is hooked, everything as before
+    if (!n) {                        // no own models: nothing is hooked, everything as before
+        char shown[4200] = "";       // the log is UTF-8
+        WideCharToMultiByte(CP_UTF8, 0, folder, -1, shown, sizeof(shown), nullptr, nullptr);
+        Log("p2_look: 0 modelos propios del jugador 2; buscados (P2_*.mdlx) en: %s", shown);
+        return true;
+    }
     Log("p2_look: %d modelos propios del jugador 2 (P2_*.mdlx)", n);
     return Start();
 }
