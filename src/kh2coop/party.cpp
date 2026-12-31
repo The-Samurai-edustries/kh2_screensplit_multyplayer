@@ -160,7 +160,9 @@ static bool ObjModelResident(uint32_t id) {
         strcpy_s(dot, sizeof(other) - (dot - other), lang);
         if (GameFn<uintptr_t (*)(const char*, int)>(0x14039e1e0)(other, -1)) return ResLoaded(other);
     }
-    return true;
+    // Nobody asked for one. Fine only for a model that has none (object entry +0x48 bit 0: _RTN, _NPC, _MEMO ...). Every other one is
+    // looked up by the constructor 0x1403e6120, and a missing file is a null read there (crash 2026-12-31 00:14).
+    return (Field<uint8_t>(objentry, 0x48) & 1) != 0;
 }
 
 // The outfit's own right-hand Keyblade (WeaponObjId 0x1403e0cc0(objentry, hand): an outfit has its own weapon models,
@@ -284,6 +286,7 @@ static void h_SlotWriteBack(uint8_t* slot) {
 // Sora, so the slot's real member would never be loaded — and events, or player 2 leaving, spawn it by other
 // paths. Both are preloaded: the member (resolved with coop mode off) and the second Sora.
 static const uint32_t kPlayerId = 0x236, kPartySlot1Id = 0x237;   // the area's placeholders: player 1, party slot 1
+static const uint32_t kNoCompanion = 0x20000000;   // in an object id: "without its .a.<language>"
 using ObjPreloadFn = void (*)(uint32_t id, uint32_t priority, int x);
 static ObjPreloadFn o_ObjPreload;
 
@@ -403,6 +406,13 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     bool zoneForm = !ownRoom && (id & 0xfffffff) == 0x237 && g_coopMode && Persist().p2Form && !kh2::IsLiveSora(kh2::Player());
     uint32_t use = zoneForm ? SoraRoomUse() : 0;
     if (!ownRoom) o_ObjPreload(id, priority, x);
+    // A scene can ask for its actors without their companion archive (<model>.a.<language>): bit 29 of the id, tested in ObjLoad
+    // 0x1403e0660 and in the constructor 0x1403e6120. Player 2 is always made whole, also in an area that only a scene asked for
+    // (Space Paranoids, crash 2026-12-31 00:14: the model was there, its archive was not), so the rest is asked for as well.
+    if (!ownRoom && zoneSora && (id & kNoCompanion)) {
+        o_ObjPreload(kPartySlot1Id, priority, x);
+        Log("p2_look: escena sin archivo companero, pedido entero para P2");
+    }
     if (zoneForm) GrowSoraRoom(SoraRoomUse() - use);
     g_inObjPreload = outer;
     // E-Dustries: a zone load with player 2 in a Drive form also needs the base outfit, for the revert (same call as

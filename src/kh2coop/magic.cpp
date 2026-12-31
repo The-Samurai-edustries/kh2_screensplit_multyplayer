@@ -86,12 +86,17 @@ bool P2CureRunning() { return g_cureScript && P2CureRecent() && Global<uintptr_t
 // A killed instance has +0x30 = 0, and the script syscall 0x14041e2c0 still asks for its position: the
 // returned pointer is garbage and the copy at 0x1401a8e65 faults (crash 2026-12-15 00:44, same as the
 // author's "Piro with Sora P2" note). A dead instance now reports a harmless zero position instead.
+// The script can go on asking after the instance's memory was given back too: then +0x30 holds the engine's filler for free
+// memory (0xEFACCAFE, crash 2026-12-30 23:53, the second question about one instance; the first one was caught here).
 using EffectPosFn = uintptr_t (*)(uintptr_t inst);
 static EffectPosFn o_EffectPos;
 alignas(16) static float g_zeroPos[4] = {0.f, 0.f, 0.f, 1.f};
 
+static const uintptr_t kFreedMemory = 0xefaccafeefaccafeull;
+
 static uintptr_t h_EffectPos(uintptr_t inst) {
-    if (!inst || !Field<uintptr_t>(inst, 0x30)) {   // the game's own code reads +0x30 unchecked too
+    uintptr_t place = inst ? Field<uintptr_t>(inst, 0x30) : 0;   // the game's own code reads +0x30 unchecked too
+    if (!place || place == kFreedMemory) {
         static int n = 0;
         if (n++ < 20) Log("efecto muerto consultado (%llx): posicion 0 en lugar de cierre", (unsigned long long)inst);
         return reinterpret_cast<uintptr_t>(g_zeroPos);

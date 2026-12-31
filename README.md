@@ -77,7 +77,7 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
 
 ## Good to know
 
-- This is an alpha (version **0.47-edustries.55**), so save often.
+- This is an alpha (version **0.47-edustries.56**), so save often.
 - Player 2 no longer needs a party member: they are there in the fights where Sora is alone too (Twilight Thorn, Axel, Sephiroth, Roxas,
   Luxord, Xemnas), and in shops and towers. Not on the carpet (Genie Jafar), in vehicles or in Atlantica. `p2_always=0` in `kh2coop.ini`
   turns it off. The idea has a proper thank-you under "Who made this".
