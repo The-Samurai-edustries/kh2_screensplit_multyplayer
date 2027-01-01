@@ -77,7 +77,7 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
 
 ## Good to know
 
-- This is an alpha (version **0.47-edustries.57**), so save often.
+- This is an alpha (version **0.47-edustries.58**), so save often.
 - Player 2 no longer needs a party member: they are there in the fights where Sora is alone too (Twilight Thorn, Axel, Sephiroth, Roxas,
   Luxord, Xemnas), and in shops and towers. Not on the carpet (Genie Jafar), in vehicles or in Atlantica. `p2_always=0` in `kh2coop.ini`
   turns it off. The idea has a proper thank-you under "Who made this".
@@ -90,7 +90,7 @@ Playing alone? The Boss Picker also has **[its own page](https://github.com/The-
   Build .53 brings back player 1's own view in split screen (**F8**). Build .54 lets player 2 play without a party member, and hides
   the lock-on reticle and player 2's HP gauge in cutscenes. Build .55 adds a top and bottom split: **F5** swaps while the screen is split
   (`split_layout`, `split_zoom` and `split_hud_scale` in `kh2coop.ini`). Build .56 fixes two crashes, and .57 finds player 2's own models in
-  more setups.
+  more setups. Build .58 fixes a crash when both players have a mod and player 1's changes Sora's moves.
 
 ## Get it
 
