@@ -64,5 +64,8 @@ that: the other worlds' files cut the picture up differently.
 - **Player 2 is Sora only in one area:** walk through a door. The model is loaded with the area.
 - **The `p2_look` setting does nothing:** right, player 2's own models replace it.
 - **Both players have the look:** the old mod is still ticked.
+- **The face or hair turns grey when they blink or fight, or the crown is white:** the Sora mod is from before March 2025, when OpenKH changed the order of
+  a model's HD pictures. The script spots that and fixes it in player 2's copy, so make the copy again with the newest script. It needs an OpenKH from
+  March 2025 or newer. The original mod isn't changed, so player 1 still has the problem.
 
 Please only share models you're allowed to share.
