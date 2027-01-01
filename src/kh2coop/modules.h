@@ -56,6 +56,7 @@ namespace looks {
 bool Install();
 bool Any();                 // a mod brings P2_*.mdlx files
 uint32_t For(uint32_t id);  // player 2's own version of one of Sora's object ids, 0 = none
+bool OwnMoves(uintptr_t objentry, char (&path)[96]);    // that entry has a moves file of its own (obj/P2_*.mset)
 }
 
 // ---------------------------------------------------------------- both players in Drive forms (forms.cpp)

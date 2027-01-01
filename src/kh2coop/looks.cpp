@@ -9,9 +9,15 @@
 //    file, and Panacea uses the answer without checking it, so a name that is in no package crashes. A P2_ name is
 //    answered with the entry of the P_ file it stands for. Panacea then reads the mod's own file and its own HD pictures; a file the
 //    mod doesn't bring (e.g. the companion archive P2_EX100.a.us) is the game's own.
+// 3. The moves: both Soras play the same file (P_EX100.mset), also when player 1's mod brings its own. Moves made for more bones than
+//    player 2's model has write past the end of its pose, over its first face animation (crash in 0x1401a8290 when player 2 joins,
+//    2026-12-31: the Roxas Mod's 229 bones on a model with 228). Then player 2 gets a file of their own, P2_EX100.mset: the mod's, or
+//    the game's own by rule 2. It is a second 2.4 MB, so only then (or when a mod brings that file), and Sora's room grows with it.
 #include "modules.h"
+#include "cache.h"
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 using namespace kc;
 
@@ -40,6 +46,7 @@ static const size_t kEntry = 0x60;
 
 static bool g_have[kRows][kForms];
 static bool g_any;
+static wchar_t g_folder[1400];               // the mods folder, its kh2/obj/
 static uint8_t* g_entries;                   // kRows * kForms entries; objects keep handles to them, so never freed
 
 bool Any() { return g_any; }
@@ -56,6 +63,67 @@ uint32_t For(uint32_t id) {
     return 0;
 }
 
+// A file of the mods folder, empty = not there.
+static std::vector<uint8_t> ModFile(const char* name) {
+    std::vector<uint8_t> data;
+    wchar_t path[1500];
+    swprintf_s(path, L"%s%hs", g_folder, name);
+    FILE* f = nullptr;
+    if (!g_folder[0] || _wfopen_s(&f, path, L"rb") || !f) return data;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (size > 0 && size < 0x4000000) {
+        data.resize(size);
+        if (fread(data.data(), 1, size, f) != (size_t)size) data.clear();
+    }
+    fclose(f);
+    return data;
+}
+
+// The most bones in a BAR archive: a model's skeleton (part 4) or the moves of a moveset (part 0x11, an archive each, its part 9).
+static uint32_t Bones(const uint8_t* d, size_t size, bool inside = false) {
+    uint32_t most = 0;
+    if (size < 16 || memcmp(d, "BAR\1", 4) != 0) return 0;
+    uint32_t count = *(const uint32_t*)(d + 4);
+    for (uint32_t i = 0; i < count && 16 + 16 * ((size_t)i + 1) <= size; i++) {
+        const uint8_t* part = d + 16 + 16 * (size_t)i;
+        uint16_t kind = *(const uint16_t*)part;
+        size_t at = *(const uint32_t*)(part + 8), len = *(const uint32_t*)(part + 12);
+        if (!len || at >= size || len > size - at) continue;
+        uint32_t n = 0;
+        if (kind == 0x11 && !inside) n = Bones(d + at, len, true);
+        else if (kind == (inside ? 9 : 4) && len >= 0xA2) n = *(const uint16_t*)(d + at + 0xA0);
+        if (n > most) most = n;
+    }
+    return most;
+}
+
+// Which moves file player 2's entry names. false = the model can't be used: it needs its own and there is no room for that.
+static bool SetMoves(uint8_t* e) {
+    char* moves = (char*)e + 0x28;
+    if (_strnicmp(moves, "P_", 2) != 0 || strlen(moves) > 30) return true;
+    char own[0x20], model[0x28];
+    sprintf_s(own, "P2_%s", moves + 2);
+    sprintf_s(model, "%s.mdlx", (char*)e + 8);
+    const bool roomy = filecache::Start(VA(0x140000000)) != VA(0x140000000) + filecache::kOwnStart;
+    std::vector<uint8_t> theirs = ModFile(moves), mine = ModFile(model);
+    const uint32_t need = Bones(theirs.data(), theirs.size()), have = Bones(mine.data(), mine.size());
+    const bool clash = have && need > have, brought = !ModFile(own).empty();
+    if (!clash && !(brought && roomy)) return true;
+    if (!roomy) { Log("p2_look: %s tiene %u huesos y %s pide %u; sin memoria para otro (cache_mb=0), aspecto de Sora", model, have, moves, need); return false; }
+    Log("p2_look: %s con movimientos propios, %s (%s; huesos %u, los de %s %u)", model, own, brought ? "del mod" : "del juego", have, moves, need);
+    memset(moves, 0, 0x20);
+    strcpy_s(moves, 0x20, own);
+    return true;
+}
+
+bool OwnMoves(uintptr_t objentry, char (&path)[96]) {
+    if (!g_any || !objentry || _strnicmp((const char*)objentry + 0x28, "P2_", 3) != 0) return false;
+    sprintf_s(path, "obj/%.32s", (const char*)objentry + 0x28);
+    return true;
+}
+
 using EntryFn = uintptr_t (*)(int id);
 static EntryFn o_ObjEntryFind;
 static uintptr_t h_ObjEntryFind(int id) {
@@ -70,6 +138,7 @@ static uintptr_t h_ObjEntryFind(int id) {
         memcpy(e + 4, (void*)(own + 4), kEntry - 4);
         memset(e + 8, 0, 0x20);
         sprintf_s((char*)e + 8, 0x20, "P2_%s", kNames[r][f]);
+        if (!SetMoves(e)) sprintf_s((char*)e + 8, 0x20, "P_%s", kNames[r][f]);
         *(uint32_t*)e = id;
         Log("p2_look: modelo propio %s (%x, como %x)", (char*)e + 8, id, kGame[r][f]);
     }
@@ -129,7 +198,7 @@ static bool Start() {
 }
 
 bool Install() {
-    wchar_t folder[1400];
+    wchar_t (&folder)[1400] = g_folder;
     int n = 0;
     if (!ModFolder(folder, _countof(folder))) folder[0] = 0;
     else

@@ -150,6 +150,8 @@ static bool ObjModelResident(uint32_t id) {
     char name[96] = {};
     const char* model = GameFn<const char* (*)(uintptr_t, char*)>(0x1403e0b50)(objentry, name);
     if (!model || !ResLoaded(model)) return false;
+    char moves[96];
+    if (looks::OwnMoves(objentry, moves) && !ResLoaded(moves)) return false;
     // The model's companion archive (<model>.a.<language>, queued with it) has to be in memory too.
     char other[96] = {};
     strncpy_s(other, model, _TRUNCATE);
@@ -298,16 +300,25 @@ static ObjPreloadFn o_ObjPreload;
 static const uintptr_t kSoraRoom = 0x1429fb430;
 static const uint32_t kOutfitRoom = 0x150000;
 
+// With a moves file of player 2's own (looks.cpp) that one is in there as well.
+static uint32_t OutfitRoom() {
+    char moves[96];
+    if (!looks::OwnMoves(GameFn<uintptr_t (*)(uint32_t)>(0x1403dfeb0)(P2LookId(BaseId())), moves)) return kOutfitRoom;
+    int64_t size = GameFn<int64_t (*)(const char*)>(0x1403a09b0)(moves);
+    return kOutfitRoom + (uint32_t)((size + 0x7fff) & ~0x7fffll);
+}
+
 static const uint32_t kSecondKeyblade = 0xA0000;    // largest: 60 + 170 KB, its form's animations 122 + 102 KB
 static void SetSoraRoom(bool outfit) {
     Persistent& ps = Persist();
     uint32_t now = Global<uint32_t>(kSoraRoom);
     if (!now) return;   // the game has not set it yet
     if (now != ps.soraRoomSet) ps.soraRoom = now;   // the game's own value
-    uint32_t want = ps.soraRoom + (outfit ? kOutfitRoom : 0);
+    const uint32_t outfitRoom = outfit ? OutfitRoom() : 0;
+    uint32_t want = ps.soraRoom + outfitRoom;
     // Without the outfit's room player 2 can still join in this area and take a form: a Keyblade swap then loads player 2's too,
     // and it ended up on the form's files behind it. Room for that one, and only if it fits along with the form's.
-    uint32_t own = forms::ZoneRoom(outfit ? kOutfitRoom : kSecondKeyblade, g_coopMode);
+    uint32_t own = forms::ZoneRoom(outfit ? outfitRoom : kSecondKeyblade, g_coopMode);
     if (own && !outfit) own += kSecondKeyblade;
     want += own;
     ps.soraRoomSet = want;
@@ -342,7 +353,7 @@ static void GrowSoraRoom(uint32_t bytes) {
 static bool OutfitForLater() {
     uint32_t baseId = BaseId();
     return !g_coopMode && g_cfg.secondSora && P2LookId(baseId) != baseId && (g_forceSlot || o_PartySlotObjId(kGoofySlot)) && !friendctl::RikuFight() &&
-           forms::Fits(kOutfitRoom);
+           forms::Fits(OutfitRoom());
 }
 
 // Player 2's normal outfit, when the zone is loaded with player 2 in a form, or without player 2.
