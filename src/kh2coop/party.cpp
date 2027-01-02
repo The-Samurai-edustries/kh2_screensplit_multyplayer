@@ -289,6 +289,9 @@ static void h_SlotWriteBack(uint8_t* slot) {
 // paths. Both are preloaded: the member (resolved with coop mode off) and the second Sora.
 static const uint32_t kPlayerId = 0x236, kPartySlot1Id = 0x237;   // the area's placeholders: player 1, party slot 1
 static const uint32_t kNoCompanion = 0x20000000;   // in an object id: "without its .a.<language>"
+// A scene's own name for party slot 1: ObjPreload turns it into 0x237 without the companion archive, but only inside the game,
+// after our hook has seen the id (crash 2027-01-02 00:29, Hollow Bastion, player 2 in Wisdom Form).
+static const uint32_t kSceneSlot1Id = 0x319;
 using ObjPreloadFn = void (*)(uint32_t id, uint32_t priority, int x);
 static ObjPreloadFn o_ObjPreload;
 
@@ -382,7 +385,10 @@ static uint8_t g_aloneArea[10];       // ... for this area (world, room, door, i
 static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     if (!kh2::Player()) EndFormInNewWorld();
     if (kh2::Player()) g_aloneLoaded = false;
-    if (((id & 0xfffffff) == kPlayerId || (id & 0xfffffff) == kPartySlot1Id) && !g_forceSlot && !o_PartySlotObjId(kGoofySlot) &&
+    const uint32_t what = id & 0xfffffff;
+    const bool slot1 = what == kPartySlot1Id || what == kSceneSlot1Id;
+    const bool noCompanion = (id & kNoCompanion) || what == kSceneSlot1Id;
+    if ((what == kPlayerId || slot1) && !g_forceSlot && !o_PartySlotObjId(kGoofySlot) &&
         !kh2::IsLiveSora(kh2::Player()) && AlwaysHere()) {
         // An area without a party: nobody asks for player 2's files, so they come along with player 1's. Once per load: an area names
         // player 1 in several lists, and the room for the files is counted from the first time.
@@ -397,11 +403,11 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
         return;
     }
     bool later = false;
-    if ((id & 0xfffffff) == 0x237 && !kh2::IsLiveSora(kh2::Player())) {
+    if (slot1 && !kh2::IsLiveSora(kh2::Player())) {
         later = OutfitForLater();
         SetSoraRoom(later || g_coopMode && P2LookId(BaseId()) != BaseId());
     }
-    if ((id & 0xfffffff) == 0x237 && g_coopMode && !g_forceSlot) {
+    if (slot1 && g_coopMode && !g_forceSlot) {
         g_coopMode = false;
         o_ObjPreload(id, priority, x);
         g_coopMode = true;
@@ -410,17 +416,17 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     g_inObjPreload = true;
     // The normal outfit has to be asked for before a form with a room of its own: its Keyblade would otherwise be loaded
     // into that room as well, the normal Sora would use that copy after the revert, and the next form's files land on it.
-    const bool zoneSora = (id & 0xfffffff) == 0x237 && g_coopMode && !kh2::IsLiveSora(kh2::Player());
+    const bool zoneSora = slot1 && g_coopMode && !kh2::IsLiveSora(kh2::Player());
     const bool early = zoneSora && forms::OwnRoom();
     if (early) LoadBaseOutfit(priority);
     bool ownRoom = zoneSora && forms::ZoneForm();
-    bool zoneForm = !ownRoom && (id & 0xfffffff) == 0x237 && g_coopMode && Persist().p2Form && !kh2::IsLiveSora(kh2::Player());
+    bool zoneForm = !ownRoom && zoneSora && Persist().p2Form;
     uint32_t use = zoneForm ? SoraRoomUse() : 0;
     if (!ownRoom) o_ObjPreload(id, priority, x);
     // A scene can ask for its actors without their companion archive (<model>.a.<language>): bit 29 of the id, tested in ObjLoad
-    // 0x1403e0660 and in the constructor 0x1403e6120. Player 2 is always made whole, also in an area that only a scene asked for
+    // 0x1403e0660 and in the constructor 0x1403e6120, or id 0x319 (kSceneSlot1Id). Player 2 is always made whole, also in an area that only a scene asked for
     // (Space Paranoids, crash 2026-12-31 00:14: the model was there, its archive was not), so the rest is asked for as well.
-    if (!ownRoom && zoneSora && (id & kNoCompanion)) {
+    if (!ownRoom && zoneSora && noCompanion) {
         o_ObjPreload(kPartySlot1Id, priority, x);
         Log("p2_look: escena sin archivo companero, pedido entero para P2");
     }
@@ -430,7 +436,7 @@ static void h_ObjPreload(uint32_t id, uint32_t priority, int x) {
     // the party slot's own branch: ObjLoad 0x1403e0660(id, priority, 5, -1)).
     if (zoneSora && !early) LoadBaseOutfit(priority);
     if (later) LoadBaseOutfit(priority, true);
-    if ((id & 0xfffffff) == 0x237 && g_coopMode && !kh2::IsLiveSora(kh2::Player())) forms::ZoneRequested();
+    if (slot1 && g_coopMode && !kh2::IsLiveSora(kh2::Player())) forms::ZoneRequested();
 }
 
 // Status slot pool: 80 x 0x278 at 0x142a17290. Slot fields: +0x250 handle of the character's save data,
